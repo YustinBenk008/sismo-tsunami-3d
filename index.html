@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SISMO-3D · Simulador Hiperrealista de Sismos, Terremotos y Tsunamis Costeros</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23071426'/%3E%3Cpath d='M6 34h12l6-18 8 32 7-22 5 8h14' fill='none' stroke='%2338e4ff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="./assets/index-D1sC7uUp.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-djwamN2H.css">
+  </head>
+  <body>
+    <div id="viewport-3d" aria-label="Simulación 3D interactiva de sismos y tsunamis"></div>
+
+    <!-- Barra Superior -->
+    <header class="top-bar">
+      <div class="brand-pill">
+        <span class="brand-dot" id="status-dot"></span>
+        <div>
+          <div class="brand-title">SISMO-3D · Observatorio Global</div>
+          <div class="brand-sub" id="active-city-subtitle">Costa Verde — Lima, Perú · Fosa Perú–Chile</div>
+        </div>
+      </div>
+
+      <div class="alert-banner state-calm" id="alert-banner" role="status" aria-live="polite">
+        <span id="alert-text">Monitoreo Sísmico Activo · Sin Evento en Curso</span>
+      </div>
+
+      <div class="top-actions">
+        <button class="icon-btn" id="btn-open-map" title="Abrir mapa tectónico global">
+          <span>🌐 Mapa Tectónico</span>
+        </button>
+        <button class="icon-btn active" id="btn-audio" title="Activar o silenciar audio sísmico y sirena">
+          <span id="audio-label">🔊 Audio</span>
+        </button>
+        <button class="icon-btn" id="btn-time" title="Cambiar iluminación (Día / Atardecer / Noche)">
+          <span id="time-label">☀️ Día</span>
+        </button>
+        <button class="icon-btn" id="btn-toggle-hud" title="Ocultar o mostrar paneles laterales">
+          <span id="hud-toggle-label">◧ Paneles</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Panel Izquierdo: Ciudades, Escenarios y Parámetros Sísmicos -->
+    <aside class="panel panel-left">
+      <div class="panel-scroll">
+        <div class="card-block">
+          <div class="section-label">
+            <span>Ciudad Costera</span>
+            <span id="city-coords">12.12°S, 77.04°W</span>
+          </div>
+          <select id="city-select" class="city-select" aria-label="Seleccionar ciudad costera"></select>
+          <div class="city-chips" id="city-chips"></div>
+          <div class="city-meta" id="city-meta"></div>
+        </div>
+
+        <div class="card-block">
+          <div class="section-label"><span>Escenarios Históricos / Críticos</span></div>
+          <div class="preset-list" id="preset-list"></div>
+        </div>
+
+        <div class="card-block">
+          <div class="section-label"><span>Parámetros Geofísicos</span></div>
+
+          <div class="control-row">
+            <div class="control-head">
+              <span>Magnitud de Momento (Mw)</span>
+              <span class="control-val" id="val-mag">8.8 Mw</span>
+            </div>
+            <input type="range" id="input-mag" min="5.0" max="9.5" step="0.1" value="8.8" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-head">
+              <span>Profundidad Hipocentral</span>
+              <span class="control-val" id="val-depth">28 km</span>
+            </div>
+            <input type="range" id="input-depth" min="5" max="120" step="1" value="28" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-head">
+              <span>Distancia a la Costa</span>
+              <span class="control-val" id="val-dist">52 km</span>
+            </div>
+            <input type="range" id="input-dist" min="10" max="250" step="2" value="52" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-head"><span>Mecanismo de Falla</span></div>
+            <div class="seg-group" id="fault-group">
+              <button class="seg-btn active" data-fault="subduction">Subducción</button>
+              <button class="seg-btn" data-fault="normal">Normal</button>
+              <button class="seg-btn" data-fault="strike-slip">Desgarre</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <div class="control-head"><span>Nivel de Marea Oceánica</span></div>
+            <div class="seg-group" id="tide-group">
+              <button class="seg-btn" data-tide="-0.6">Baja</button>
+              <button class="seg-btn active" data-tide="0.4">Media</button>
+              <button class="seg-btn" data-tide="0.9">Pleamar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="action-footer">
+        <button class="trigger-btn" id="btn-trigger">⚡ Detonar Sismo y Tsunami</button>
+        <div class="sim-controls-row">
+          <button class="sub-btn" id="btn-pause">⏸ Pausar</button>
+          <button class="sub-btn" id="btn-reset">↺ Reiniciar</button>
+          <select id="speed-select" class="speed-select" title="Velocidad de simulación">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1.0×</option>
+            <option value="2">2.0×</option>
+            <option value="4">4.0×</option>
+          </select>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Panel Derecho: Sismógrafo en vivo y Telemetría de Impacto -->
+    <aside class="panel panel-right">
+      <div class="panel-scroll">
+        <div class="card-block">
+          <div class="section-label">
+            <span>Sismógrafo 3 Ejes (Tiempo Real)</span>
+            <span id="sim-clock">T+00.0s</span>
+          </div>
+          <canvas id="seismograph-canvas"></canvas>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-tile">
+            <div class="kpi-name">Aceleración (PGA)</div>
+            <div class="kpi-value warn" id="kpi-pga">0.00 g</div>
+            <div class="kpi-sub" id="kpi-mmi">Mercalli: Est. IX</div>
+          </div>
+
+          <div class="kpi-tile">
+            <div class="kpi-name">Ola Tsunami Actual</div>
+            <div class="kpi-value cyan" id="kpi-wave">0.4 m</div>
+            <div class="kpi-sub" id="kpi-wave-max">Est. costa: -- m</div>
+          </div>
+
+          <div class="kpi-tile">
+            <div class="kpi-name">Run-Up Máximo</div>
+            <div class="kpi-value danger" id="kpi-runup">-- m</div>
+            <div class="kpi-sub" id="kpi-eta">ETA real: -- min</div>
+          </div>
+
+          <div class="kpi-tile">
+            <div class="kpi-name">Área Inundada</div>
+            <div class="kpi-value" id="kpi-flood">0.0 km²</div>
+            <div class="kpi-sub" id="kpi-phase">Fase: Normal</div>
+          </div>
+
+          <div class="kpi-tile">
+            <div class="kpi-name">Daño Estructural</div>
+            <div class="kpi-value" id="kpi-damage">0%</div>
+            <div class="kpi-sub" id="kpi-landslide">Acantilados: Estables</div>
+          </div>
+
+          <div class="kpi-tile">
+            <div class="kpi-name">Longitud Ruptura</div>
+            <div class="kpi-value" id="kpi-rupture">-- km</div>
+            <div class="kpi-sub" id="kpi-slip">Deslizamiento: -- m</div>
+          </div>
+        </div>
+
+        <div class="evac-box">
+          <strong id="evac-agency">Protocolo de Defensa Civil</strong>
+          <span id="evac-note"></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Leyenda de Zonificación de Riesgo -->
+    <div class="hazard-legend" id="hazard-legend">
+      <span class="legend-item"><span class="legend-swatch" style="background:#d93838"></span>Inundación Crítica (&lt;12 m)</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:#e69f22"></span>Zona de Evacuación (&lt;30 m)</span>
+      <span class="legend-item"><span class="legend-swatch" style="background:#24a162"></span>Zona Segura (&gt;30 m)</span>
+    </div>
+
+    <!-- Dock Inferior de Cámaras y Capas -->
+    <nav class="bottom-dock" aria-label="Cámaras y capas visuales">
+      <button class="cam-btn active" data-cam="aerial">Vista Aérea</button>
+      <button class="cam-btn" data-cam="street">Nivel Playa / Circuito</button>
+      <button class="cam-btn" data-cam="cliff">Mirador Acantilado</button>
+      <button class="cam-btn" data-cam="satellite">Satelital</button>
+      <button class="cam-btn" data-cam="cutaway">Corte Geológico</button>
+      <span class="dock-divider"></span>
+      <button class="cam-btn active" id="toggle-waves">Ondas P/S</button>
+      <button class="cam-btn" id="toggle-hazard">Zonas Seguras</button>
+    </nav>
+
+    <!-- Modal Mapa Tectónico Global -->
+    <div class="modal-backdrop" id="map-modal" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="map-modal-title">Mapa Tectónico Global y Zonas de Subducción</h2>
+            <p>Haz clic en cualquier ciudad costera para cargar su topografía, batimetría y escenarios sísmicos en 3D.</p>
+          </div>
+          <button class="icon-btn" id="btn-close-map">✕ Cerrar</button>
+        </div>
+        <div class="modal-body">
+          <canvas id="tectonic-map-canvas"></canvas>
+          <div class="map-legend">
+            <span class="legend-item"><span class="legend-swatch" style="background:#ff5436"></span>Ciudad Activa</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>Ciudades Costeras Simulables (8)</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:rgba(255,92,51,0.75); border-radius:2px; width:16px; height:3px;"></span>Fosas Oceánicas / Cinturón de Fuego</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
