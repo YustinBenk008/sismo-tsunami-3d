@@ -1,8 +1,11 @@
 /**
- * Constructor procedimental 3D de ciudades costeras:
- * genera terreno batimétrico, acantilados estratificados (Costa Verde), carreteras,
- * edificios con propiedades estructurales, monumentos icónicos de cada ciudad,
- * vehículos animados y la falla tectónica subterránea.
+ * Constructor metropolitano 3D de gran escala (720×720 u ≈ 6.5 km de costa):
+ * - Genera hasta 1,600+ edificios arquitectónicos instanciados por ciudad en 4 estilos PBR
+ *   (rascacielos de vidrio, residencial, terrazas/cerros y frente costero) con texturas 512×512
+ *   de difusión, relieve (bump), rugosidad (roughness) y ventanas nocturnas emisivas.
+ * - Malla terrestre de alta resolución (200×200) con relieve micro-procedural y trazado vial urbano.
+ * - Objetos dinámicos flotantes y arrastrables por el tsunami: 55 vehículos, barcos y contenedores.
+ * - Monumentos icónicos a gran escala para las 8 ciudades (Costa Verde, Golden Gate, Tokyo Tower, etc.).
  */
 
 import * as THREE from 'three';
@@ -12,6 +15,7 @@ import {
   getCoastlineX,
   getElevationMeters,
   getTerrainY,
+  isUrbanRoad,
   fbm,
 } from './terrainMath.js';
 
@@ -25,55 +29,136 @@ function seededRandom(seed) {
 }
 
 /**
- * Genera textura procedural de fachadas con ventanas (uso diurno y nocturno emisivo)
+ * Genera set completo de texturas PBR 512×512 para fachadas (difusa, emisiva nocturna y bump/roughness)
  */
-export function createBuildingWindowTexture(isNightEmissive = false) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+export function createFacadeTextureSet(style = 'glass') {
+  const w = 256;
+  const h = 512;
 
-  ctx.fillStyle = isNightEmissive ? '#000000' : '#cfd6de';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const cDiff = document.createElement('canvas');
+  cDiff.width = w;
+  cDiff.height = h;
+  const ctxD = cDiff.getContext('2d');
 
-  const cols = 8;
-  const rows = 20;
-  const padX = 3;
-  const padY = 3;
-  const cellW = canvas.width / cols;
-  const cellH = canvas.height / rows;
-  const rand = seededRandom(isNightEmissive ? 777 : 333);
+  const cEmit = document.createElement('canvas');
+  cEmit.width = w;
+  cEmit.height = h;
+  const ctxE = cEmit.getContext('2d');
+
+  const cRough = document.createElement('canvas');
+  cRough.width = w;
+  cRough.height = h;
+  const ctxR = cRough.getContext('2d');
+
+  const rand = seededRandom(style === 'glass' ? 101 : style === 'residential' ? 202 : 303);
+
+  // Base de fachada
+  ctxD.fillStyle = style === 'glass' ? '#8ea5bc' : style === 'residential' ? '#d8d5ce' : '#d2cabd';
+  ctxD.fillRect(0, 0, w, h);
+
+  ctxE.fillStyle = '#000000';
+  ctxE.fillRect(0, 0, w, h);
+
+  ctxR.fillStyle = style === 'glass' ? '#808080' : '#d4d4d4';
+  ctxR.fillRect(0, 0, w, h);
+
+  const cols = style === 'glass' ? 10 : 8;
+  const rows = style === 'glass' ? 28 : 22;
+  const cw = w / cols;
+  const ch = h / rows;
 
   for (let r = 0; r < rows; r++) {
+    // Losas horizontales de piso
+    ctxD.fillStyle = style === 'glass' ? '#495e75' : '#9c9890';
+    ctxD.fillRect(0, r * ch, w, style === 'glass' ? 3 : 4);
+
     for (let c = 0; c < cols; c++) {
-      const lit = rand();
-      if (isNightEmissive) {
-        if (lit > 0.54) {
-          ctx.fillStyle = lit > 0.85 ? '#ffe7b3' : lit > 0.7 ? '#ffd28a' : '#bfe3ff';
-          ctx.fillRect(c * cellW + padX, r * cellH + padY, cellW - padX * 2, cellH - padY * 2);
-        }
+      const padX = style === 'glass' ? 2 : 4;
+      const padY = style === 'glass' ? 4 : 5;
+      const wx = c * cw + padX;
+      const wy = r * ch + padY;
+      const ww = cw - padX * 2;
+      const wh = ch - padY * 1.5;
+
+      const v = rand();
+      // Ventana reflectiva de día
+      if (style === 'glass') {
+        const g = ctxD.createLinearGradient(wx, wy, wx, wy + wh);
+        g.addColorStop(0, v > 0.45 ? '#203c58' : '#2a4a69');
+        g.addColorStop(0.55, '#3b6485');
+        g.addColorStop(1, '#1c3147');
+        ctxD.fillStyle = g;
+        ctxD.fillRect(wx, wy, ww, wh);
+        // Vidrio liso (baja rugosidad -> reflejo especular crisp!)
+        ctxR.fillStyle = '#242424';
+        ctxR.fillRect(wx, wy, ww, wh);
       } else {
-        ctx.fillStyle = lit > 0.5 ? '#2b3e52' : '#3a5066';
-        ctx.fillRect(c * cellW + padX, r * cellH + padY, cellW - padX * 2, cellH - padY * 2);
-        // Sutil reflejo de cielo en vidrio
-        ctx.fillStyle = 'rgba(180, 218, 245, 0.22)';
-        ctx.fillRect(c * cellW + padX, r * cellH + padY, cellW - padX * 2, (cellH - padY * 2) * 0.4);
+        ctxD.fillStyle = v > 0.5 ? '#2b3947' : '#3a4b5c';
+        ctxD.fillRect(wx, wy, ww, wh);
+        // Sombra de balcón / cornisa
+        ctxD.fillStyle = 'rgba(0,0,0,0.22)';
+        ctxD.fillRect(wx, wy, ww, 3);
+        ctxR.fillStyle = '#404040';
+        ctxR.fillRect(wx, wy, ww, wh);
+      }
+
+      // Luces nocturnas cálidas y frías realistas (por departamentos)
+      if (v > 0.52) {
+        ctxE.fillStyle =
+          v > 0.88 ? '#fff0c4' : v > 0.72 ? '#ffcf82' : v > 0.62 ? '#b8e0ff' : '#e6b873';
+        ctxE.fillRect(wx, wy, ww, wh);
       }
     }
   }
 
+  const map = new THREE.CanvasTexture(cDiff);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(cEmit);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  const roughnessMap = new THREE.CanvasTexture(cRough);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, emissiveMap, roughnessMap };
+}
+
+/**
+ * Textura micro-detalle procedural para el terreno (roca, conglomerado, asfalto, arena)
+ */
+export function createTerrainDetailTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const rand = seededRandom(991);
+
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = Math.floor(105 + rand() * 55);
+    img.data[i] = n;
+    img.data[i + 1] = n;
+    img.data[i + 2] = n;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(36, 36);
   return tex;
 }
 
 /**
- * Construye la malla del terreno + batimetría con colores realistas y capa opcional de zonas seguras / riesgo
+ * Construye la malla del terreno batimétrico (200×200) con calles urbanas,
+ * acantilados estratificados y capa de zonificación de riesgo.
  */
-export function buildTerrain(city) {
-  const segs = 148;
+export function buildTerrain(city, terrainBumpTex) {
+  const segs = 200;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
   geo.rotateX(-Math.PI / 2);
 
@@ -83,21 +168,20 @@ export function buildTerrain(city) {
   const hazardColors = new Float32Array(count * 3);
 
   const cSand = new THREE.Color(city.palette.sand);
-  const cWetSand = cSand.clone().multiplyScalar(0.68);
-  const cSeabed = new THREE.Color(0x162634);
+  const cWetSand = cSand.clone().multiplyScalar(0.66);
+  const cSeabed = new THREE.Color(0x112130);
   const cCliffLow = new THREE.Color(city.palette.cliffLow);
   const cCliffMid = new THREE.Color(city.palette.cliffMid);
   const cCliffHigh = new THREE.Color(city.palette.cliffHigh);
   const cGrass = new THREE.Color(city.palette.grass);
   const cUrban = new THREE.Color(city.palette.urbanGround);
-  const cAsphalt = new THREE.Color(0x282c32);
-  const cConcrete = new THREE.Color(0x8e959c);
-  const cGeomalla = new THREE.Color(0x3a4a3a);
+  const cAsphalt = new THREE.Color(0x23272e);
+  const cConcrete = new THREE.Color(0x8c949c);
+  const cGeomalla = new THREE.Color(0x354938);
 
   const cDangerRed = new THREE.Color(0xd93838);
   const cWarnAmber = new THREE.Color(0xe69f22);
   const cSafeGreen = new THREE.Color(0x24a162);
-
   const tmp = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
@@ -108,58 +192,61 @@ export function buildTerrain(city) {
 
     const coastX = getCoastlineX(city.archetype, z);
     const dx = x - coastX;
-    const n = fbm(x * 0.08, z * 0.08, 3);
+    const n = fbm(x * 0.055, z * 0.055, 3);
+    const onRoad = elevM > 1.2 && isUrbanRoad(city.archetype, x, z);
 
-    // Determinación de color natural realista
     if (elevM < -1.2) {
-      const t = Math.min(1, (-elevM - 1.2) / 28);
-      tmp.copy(cWetSand).lerp(cSeabed, Math.pow(t, 0.7));
-    } else if (elevM < 0.7) {
-      tmp.copy(cWetSand).lerp(cSand, (elevM + 1.2) / 1.9);
+      const t = Math.min(1, (-elevM - 1.2) / 48);
+      tmp.copy(cWetSand).lerp(cSeabed, Math.pow(t, 0.72));
+    } else if (elevM < 0.75) {
+      tmp.copy(cWetSand).lerp(cSand, (elevM + 1.2) / 1.95);
     } else if (city.archetype === 'costa-verde') {
-      if (dx < 9.5) {
+      if (dx < 12.2) {
         tmp.copy(cSand).offsetHSL(0, 0, (n - 0.5) * 0.06);
-      } else if (dx >= 9.5 && dx <= 21.5 && elevM < 5.5) {
-        // Circuito de Playas (asfalto oscuro con berma)
-        const isEdge = dx < 11.0 || dx > 20.0;
-        tmp.copy(isEdge ? cConcrete : cAsphalt);
-      } else if (elevM < 61) {
-        // Acantilados de la Costa Verde: estratos de conglomerado + geomallas verdes oscuras
-        const strata = Math.sin(elevM * 0.42 + n * 3.0) * 0.5 + 0.5;
+      } else if (dx >= 12.2 && dx <= 27.8 && elevM < 6.5) {
+        const isShoulder = dx < 13.8 || dx > 26.2;
+        tmp.copy(isShoulder ? cConcrete : cAsphalt);
+      } else if (elevM < 62 && z < 215) {
+        // Acantilados estratificados de conglomerado + geomallas verdes
+        const strata = Math.sin(elevM * 0.45 + n * 3.2) * 0.5 + 0.5;
         tmp.copy(cCliffLow).lerp(cCliffMid, strata);
-        if (elevM > 42) tmp.lerp(cCliffHigh, 0.4);
-        // Parches de geomalla y vegetación en talud
-        const meshPatch = fbm(x * 0.06 + 5, z * 0.05 - 2, 2);
-        if (meshPatch > 0.62 && elevM > 14 && elevM < 55) {
-          tmp.lerp(cGeomalla, 0.52);
+        if (elevM > 44) tmp.lerp(cCliffHigh, 0.42);
+        const meshPatch = fbm(x * 0.045 + 5, z * 0.045 - 2, 2);
+        if (meshPatch > 0.6 && elevM > 14 && elevM < 56) {
+          tmp.lerp(cGeomalla, 0.55);
         }
-      } else if (dx < 52) {
-        // Parques del Malecón de Miraflores / Barranco
+      } else if (z >= 210 && elevM > 68) {
+        // Morro Solar (roca árida costera limeña)
+        tmp.copy(cCliffMid).lerp(cCliffHigh, n);
+      } else if (dx >= 46 && dx < 55) {
+        // Parques del Malecón de Miraflores y Barranco
         tmp.copy(cGrass).offsetHSL(0, 0, (n - 0.5) * 0.08);
+      } else if (onRoad) {
+        tmp.copy(cAsphalt);
       } else {
-        // Meseta urbana de Miraflores y Barranco
-        tmp.copy(cUrban).lerp(cGrass, n > 0.68 ? 0.35 : 0.05);
+        tmp.copy(cUrban).lerp(cGrass, n > 0.72 ? 0.38 : 0.05);
       }
     } else if (city.archetype === 'sendai') {
-      if (dx >= 7.2 && dx <= 11.8) {
+      if (dx >= 8.5 && dx <= 14.5) {
         tmp.copy(cConcrete); // Bōchōtei rompeolas
-      } else if (dx < 7.2) {
+      } else if (dx < 8.5) {
         tmp.copy(cSand);
-      } else if (elevM > 16) {
-        tmp.copy(cGrass).lerp(cCliffMid, 0.25);
+      } else if (elevM > 22) {
+        tmp.copy(cGrass).lerp(cCliffMid, 0.32);
+      } else if (onRoad) {
+        tmp.copy(cAsphalt);
       } else {
-        tmp.copy(cUrban).lerp(cGrass, n > 0.6 ? 0.35 : 0.08);
+        tmp.copy(cUrban).lerp(cGrass, n > 0.65 ? 0.32 : 0.06);
       }
     } else {
-      // Ciudades costeras generales
-      if (dx < 8.0 && elevM < 3.6) {
+      if (dx < 10.5 && elevM < 3.8) {
         tmp.copy(cSand).offsetHSL(0, 0, (n - 0.5) * 0.06);
-      } else if (dx >= 8.0 && dx <= 15.5 && elevM < 6.0) {
-        tmp.copy(cAsphalt); // Malecón / vía costera
-      } else if (elevM > 22) {
-        tmp.copy(cGrass).lerp(cCliffMid, Math.min(0.65, n * 0.8));
+      } else if (onRoad && elevM < 62) {
+        tmp.copy(cAsphalt);
+      } else if (elevM > 46) {
+        tmp.copy(cGrass).lerp(cCliffMid, Math.min(0.68, n * 0.85));
       } else {
-        tmp.copy(cUrban).lerp(cGrass, n > 0.62 ? 0.42 : 0.06);
+        tmp.copy(cUrban).lerp(cGrass, n > 0.64 ? 0.38 : 0.06);
       }
     }
 
@@ -167,16 +254,11 @@ export function buildTerrain(city) {
     baseColors[i * 3 + 1] = tmp.g;
     baseColors[i * 3 + 2] = tmp.b;
 
-    // Capa de zonificación de riesgo de tsunami y zona segura (> safeElevationM)
     const hz = tmp.clone();
     if (elevM >= 0) {
-      if (elevM < 12) {
-        hz.lerp(cDangerRed, 0.58);
-      } else if (elevM < city.safeElevationM) {
-        hz.lerp(cWarnAmber, 0.48);
-      } else {
-        hz.lerp(cSafeGreen, 0.42);
-      }
+      if (elevM < 12) hz.lerp(cDangerRed, 0.58);
+      else if (elevM < city.safeElevationM) hz.lerp(cWarnAmber, 0.48);
+      else hz.lerp(cSafeGreen, 0.42);
     }
     hazardColors[i * 3] = hz.r;
     hazardColors[i * 3 + 1] = hz.g;
@@ -190,413 +272,534 @@ export function buildTerrain(city) {
     vertexColors: true,
     roughness: 0.9,
     metalness: 0.04,
-    flatShading: false,
+    bumpMap: terrainBumpTex,
+    bumpScale: 0.55,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
 
-  // Faldón lateral geológico (corte de corteza bajo el terreno para vista de Corte Geológico)
-  const skirtGroup = buildGeologicalCutaway(city);
-
+  const skirtGroup = buildGeologicalCutaway();
   return { mesh, baseColors, hazardColors, skirtGroup };
 }
 
-/**
- * Construye el bloque geológico subterráneo y la falla de subducción luminosa
- */
-function buildGeologicalCutaway(city) {
+function buildGeologicalCutaway() {
   const group = new THREE.Group();
-  const half = WORLD_SIZE * 0.5;
-
-  // Bloque inferior oscuro de corteza continental/oceánica
-  const baseGeo = new THREE.BoxGeometry(WORLD_SIZE, 28, WORLD_SIZE);
-  const baseMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1c22,
-    roughness: 0.95,
-    metalness: 0.08,
-  });
+  const baseGeo = new THREE.BoxGeometry(WORLD_SIZE, 48, WORLD_SIZE);
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.95 });
   const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-  baseMesh.position.y = -34;
+  baseMesh.position.y = -62;
   group.add(baseMesh);
 
-  // Plano inclinado de la zona de subducción (Placa oceánica hundiéndose bajo el continente)
-  const faultGeo = new THREE.PlaneGeometry(180, WORLD_SIZE * 0.92, 16, 16);
+  // Placa oceánica subducente (animable durante la ruptura!)
+  const slabGroup = new THREE.Group();
+  slabGroup.name = 'subductionSlab';
+
+  const faultGeo = new THREE.PlaneGeometry(360, WORLD_SIZE * 0.94, 20, 20);
   const faultMat = new THREE.MeshBasicMaterial({
     color: 0xff4518,
     transparent: true,
     opacity: 0.28,
     side: THREE.DoubleSide,
-    wireframe: false,
     depthWrite: false,
   });
   const faultPlane = new THREE.Mesh(faultGeo, faultMat);
-  faultPlane.position.set(-45, -24, 0);
+  faultPlane.position.set(-90, -42, 0);
   faultPlane.rotation.x = -Math.PI / 2;
-  faultPlane.rotation.y = 0.24; // Ángulo de buzamiento (~14°) de la placa de Nazca / Pacífico
-  faultPlane.name = 'faultPlane';
-  group.add(faultPlane);
+  faultPlane.rotation.y = 0.24;
+  slabGroup.add(faultPlane);
 
-  // Rejilla sutil sobre la falla
   const faultWire = new THREE.Mesh(
     faultGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xff8844,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.32,
-    }),
+    new THREE.MeshBasicMaterial({ color: 0xff8c42, wireframe: true, transparent: true, opacity: 0.34 }),
   );
   faultWire.position.copy(faultPlane.position);
   faultWire.rotation.copy(faultPlane.rotation);
-  group.add(faultWire);
+  slabGroup.add(faultWire);
+  group.add(slabGroup);
 
-  // Marcador de hipocentro / foco sísmico en la fosa
-  const hypoGeo = new THREE.SphereGeometry(4.2, 24, 24);
-  const hypoMat = new THREE.MeshBasicMaterial({
-    color: 0xff3b1f,
-    transparent: true,
-    opacity: 0.92,
-  });
-  const hypoMesh = new THREE.Mesh(hypoGeo, hypoMat);
-  hypoMesh.position.set(-115, -18, 0);
+  const hypoMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(7.5, 24, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: 0.92 }),
+  );
+  hypoMesh.position.set(-225, -34, 0);
   hypoMesh.name = 'hypocenter';
   group.add(hypoMesh);
-
-  // Halo del hipocentro
-  const haloGeo = new THREE.RingGeometry(5.5, 9.2, 32);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xff9f40,
-    transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide,
-  });
-  const halo = new THREE.Mesh(haloGeo, haloMat);
-  halo.rotation.x = -Math.PI / 2;
-  halo.position.set(-115, -10, 0);
-  halo.name = 'epicenterHalo';
-  group.add(halo);
-
-  // Borde de referencia en el límite sur (Z = +half) para mostrar estratos
-  const labelLineGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-half, -19, half - 0.5),
-    new THREE.Vector3(half, -32, half - 0.5),
-  ]);
-  const labelLine = new THREE.Line(
-    labelLineGeo,
-    new THREE.LineBasicMaterial({ color: 0xff5a2c, transparent: true, opacity: 0.8 }),
-  );
-  group.add(labelLine);
 
   return group;
 }
 
 /**
- * Construye el cielo urbano, edificios dinámicos, infraestructura vial, árboles, vehículos
- * y monumentos icónicos según cada ciudad.
+ * Construye toda la gran metrópoli costera con 1,400–1,800+ edificios instanciados
+ * con propiedades de oscilador dinámico, además de monumentos icónicos, tráfico y barcos.
  */
-export function buildCityEnvironment(city, windowDayTex, windowNightTex) {
+export function buildCityEnvironment(city, textures) {
   const group = new THREE.Group();
   const buildings = [];
   const vehicles = [];
-  const rand = seededRandom(city.id.split('').reduce((a, ch) => a + ch.charCodeAt(0) * 31, 101));
+  const floatables = []; // Barcos y contenedores portuarios flotantes
+  const rand = seededRandom(city.id.split('').reduce((a, ch) => a + ch.charCodeAt(0) * 31, 409));
 
-  // Materiales compartidos por paleta para alto rendimiento (60 FPS fluidos)
-  const buildingMaterials = city.palette.buildingPalette.map((hex) => {
-    const texDay = windowDayTex.clone();
-    texDay.needsUpdate = true;
-    texDay.repeat.set(1, 2);
-    const texNight = windowNightTex.clone();
-    texNight.needsUpdate = true;
-    texNight.repeat.set(1, 2);
+  // 3 materiales PBR principales para los edificios instanciados
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.glass.map,
+    roughnessMap: textures.glass.roughnessMap,
+    emissive: new THREE.Color(0xffdfa6),
+    emissiveMap: textures.glass.emissiveMap,
+    emissiveIntensity: 0.02,
+    roughness: 0.42,
+    metalness: 0.35,
+  });
 
-    return new THREE.MeshStandardMaterial({
-      color: hex,
-      map: texDay,
-      emissive: new THREE.Color(0xffd79a),
-      emissiveMap: texNight,
-      emissiveIntensity: 0.0,
-      roughness: 0.58,
-      metalness: 0.18,
-    });
+  const resMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: textures.residential.map,
+    roughnessMap: textures.residential.roughnessMap,
+    emissive: new THREE.Color(0xffd28a),
+    emissiveMap: textures.residential.emissiveMap,
+    emissiveIntensity: 0.02,
+    roughness: 0.72,
+    metalness: 0.1,
   });
 
   const roofMat = new THREE.MeshStandardMaterial({
-    color: city.archetype === 'lisboa' ? 0xb45339 : 0x525860,
-    roughness: 0.85,
-    metalness: 0.08,
+    color: city.archetype === 'lisboa' ? 0xb54e33 : 0x4b535c,
+    roughness: 0.82,
+    metalness: 0.12,
   });
 
-  // 1. Generación de edificios adaptados a la topografía real de la ciudad
-  const gridXStart = 6;
-  const gridXEnd = 152;
-  const gridZStart = -142;
-  const gridZEnd = 142;
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
 
-  for (let x = gridXStart; x <= gridXEnd; x += 10.5) {
-    for (let z = gridZStart; z <= gridZEnd; z += 10.5) {
-      const jx = x + (rand() - 0.5) * 4.2;
-      const jz = z + (rand() - 0.5) * 4.2;
+  const buildingMaterials = [glassMat, resMat];
+
+  // Clasificación en dos grandes InstancedMeshes (Torres de vidrio + Edificios residenciales/urbanos)
+  const glassSpecs = [];
+  const resSpecs = [];
+  const beaconPositions = [];
+
+  // Rejilla metropolitana extensa: X de 8 a 338, Z de -325 a +325
+  const stepX = 11.2;
+  const stepZ = 11.2;
+
+  for (let gx = 8; gx <= 338; gx += stepX) {
+    for (let gz = -322; gz <= 322; gz += stepZ) {
+      const jx = gx + (rand() - 0.5) * 3.8;
+      const jz = gz + (rand() - 0.5) * 3.8;
       const coastX = getCoastlineX(city.archetype, jz);
       const dx = jx - coastX;
 
-      if (dx < 4.5) continue;
+      if (dx < 5.0 || dx > 342) continue;
+
+      // Respetar avenidas principales y vías costeras
+      if (isUrbanRoad(city.archetype, jx, jz)) continue;
 
       const elevM = getElevationMeters(city.archetype, jx, jz);
-      const elevRight = getElevationMeters(city.archetype, jx + 3, jz);
-      const elevBack = getElevationMeters(city.archetype, jx, jz + 3);
-      const slope = Math.hypot(elevRight - elevM, elevBack - elevM) / 3.0;
+      if (elevM < 1.3) continue;
 
-      // En Costa Verde: nada sobre la pista del Circuito de Playas ni sobre el precipicio vertical
+      const elevR = getElevationMeters(city.archetype, jx + 3.5, jz);
+      const elevB = getElevationMeters(city.archetype, jx, jz + 3.5);
+      const slope = Math.hypot(elevR - elevM, elevB - elevM) / 3.5;
+
+      // Reglas topográficas por ciudad
       if (city.archetype === 'costa-verde') {
-        if (dx > 9.0 && dx < 22.8) continue; // Circuito de Playas libre
-        if (slope > 0.72) continue; // Rostro vertical del acantilado libre
-        if (dx >= 38 && dx <= 47 && elevM > 60) continue; // Parques verdes del Malecón libres
+        if (dx > 11.5 && dx < 28.5) continue; // Circuito de Playas despejado
+        if (slope > 0.68) continue; // Acantilado vertical libre
+        if (dx >= 45 && dx <= 56 && elevM > 58) continue; // Parques verdes del Malecón
+        if (jz > 205 && elevM > 76) continue; // Ladera virgen del Morro Solar
       } else if (city.archetype === 'sendai') {
-        if (dx < 14.5) continue; // Rompeolas y playa libres
+        if (dx < 16.5) continue;
+        if (elevM > 32) continue;
       } else {
-        if (dx > 7.5 && dx < 16.0 && elevM < 6.5) continue; // Avenida costera
-        if (slope > 0.95) continue;
+        if (slope > 0.92) continue;
+        if (elevM > 72 && rand() < 0.7) continue;
       }
 
-      // Densidad urbana (huecos para calles y parques)
-      if (rand() < 0.24) continue;
+      // Densidad urbana realista (más denso cerca del centro, más abierto en suburbios lejanos)
+      const distFromCore = Math.hypot((dx - 110) * 0.65, jz * 0.55);
+      const skipChance = distFromCore > 180 ? 0.42 : 0.2;
+      if (rand() < skipChance) continue;
 
-      // Dimensiones según zona y ciudad
-      let w = 4.2 + rand() * 4.6;
-      let d = 4.2 + rand() * 4.8;
-      let h = 5 + rand() * 14;
+      let w = 4.6 + rand() * 4.8;
+      let d = 4.6 + rand() * 5.0;
+      let h = 5.5 + rand() * 14;
+      let isGlass = false;
 
       if (city.archetype === 'costa-verde') {
-        if (dx < 9.5) {
-          // Clubs de playa / restaurantes en la orilla (Playa Waikiki / Rosa Náutica / Makaha)
-          if (rand() > 0.34) continue;
-          w = 3.8 + rand() * 2.5;
-          d = 4.5 + rand() * 3.5;
-          h = 2.4 + rand() * 2.2;
-        } else if (dx >= 47 && dx <= 86) {
-          // Torres modernas de primera línea en el Malecón de Miraflores / Barranco
-          h = 12 + rand() * 24;
-          w = 5.2 + rand() * 4.2;
-          d = 5.2 + rand() * 4.5;
+        if (dx < 11.8) {
+          // Clubs de playa / restaurantes en la orilla
+          if (rand() > 0.36) continue;
+          w = 4.5 + rand() * 3.0;
+          d = 5.0 + rand() * 3.8;
+          h = 2.6 + rand() * 2.4;
+          isGlass = false;
+        } else if (dx >= 58 && dx <= 118 && Math.abs(jz) < 165) {
+          // Primera línea Malecón Miraflores / Barranco (torres residenciales de lujo)
+          h = 14 + rand() * 28;
+          w = 5.4 + rand() * 4.6;
+          d = 5.4 + rand() * 4.6;
+          isGlass = rand() < 0.65;
+        } else if (dx > 135 && dx < 245 && jz < -30 && jz > -220) {
+          // Distrito financiero de San Isidro (rascacielos corporativos de vidrio!)
+          h = 18 + rand() * 44;
+          w = 6.2 + rand() * 4.8;
+          d = 6.2 + rand() * 4.8;
+          isGlass = rand() < 0.85;
         } else {
-          // Edificios residenciales tierra adentro
-          h = 6 + rand() * 15;
+          // Inmensa trama urbana de Miraflores, Surquillo, Barranco, Chorrillos
+          h = 5.5 + rand() * 16;
+          isGlass = rand() < 0.22;
         }
-      } else if (city.archetype === 'sendai' || city.archetype === 'san-francisco' || city.archetype === 'wellington') {
-        const isDowntown = Math.abs(jz) < 55 && dx > 20 && dx < 78;
-        h = isDowntown ? 12 + rand() * 30 : 4.5 + rand() * 12;
-      } else if (city.archetype === 'acapulco') {
-        // Torres hoteleras altas frente a la playa
-        h = dx < 36 ? 12 + rand() * 22 : 4 + rand() * 9;
+      } else if (city.archetype === 'sendai') {
+        const isCbd = dx > 42 && dx < 175 && Math.abs(jz) < 120;
+        h = isCbd ? 14 + rand() * 42 : 5 + rand() * 14;
+        isGlass = isCbd && rand() < 0.72;
+      } else if (city.archetype === 'san-francisco') {
+        const isFiDi = dx > 34 && dx < 155 && jz > -45 && jz < 125;
+        h = isFiDi ? 16 + rand() * 46 : 5 + rand() * 12;
+        isGlass = isFiDi && rand() < 0.78;
       } else if (city.archetype === 'valparaiso') {
-        // Casitas coloridas escalonadas en los cerros
-        h = elevM > 14 ? 3.5 + rand() * 5.2 : 6 + rand() * 12;
-        w = elevM > 14 ? 3.6 + rand() * 2.6 : 5 + rand() * 4;
-        d = elevM > 14 ? 3.6 + rand() * 2.6 : 5 + rand() * 4;
-      } else if (city.archetype === 'banda-aceh') {
-        h = 3.0 + rand() * 6.5;
+        const isVina = jz < -95 && dx < 95;
+        if (isVina) {
+          h = 12 + rand() * 24;
+          isGlass = rand() < 0.6;
+        } else {
+          // Coloridas casitas en cerros + edificios portuarios en el Plan
+          h = elevM > 14 ? 3.8 + rand() * 5.8 : 6.5 + rand() * 14;
+          w = elevM > 14 ? 4.0 + rand() * 3.0 : 5.2 + rand() * 4.2;
+          d = elevM > 14 ? 4.0 + rand() * 3.0 : 5.2 + rand() * 4.2;
+          isGlass = false;
+        }
+      } else if (city.archetype === 'acapulco') {
+        const isHotelZone = dx < 54 && Math.abs(jz) < 180;
+        h = isHotelZone ? 14 + rand() * 30 : 4.5 + rand() * 10;
+        isGlass = isHotelZone && rand() < 0.7;
+      } else if (city.archetype === 'wellington') {
+        const isCbd = dx < 85 && Math.abs(jz) < 110;
+        h = isCbd ? 14 + rand() * 34 : 4.5 + rand() * 9.5;
+        isGlass = isCbd && rand() < 0.76;
       } else if (city.archetype === 'lisboa') {
-        h = 5.5 + rand() * 9.5;
-      }
-
-      const bGroup = new THREE.Group();
-      const mat = buildingMaterials[Math.floor(rand() * buildingMaterials.length)];
-      const bodyGeo = new THREE.BoxGeometry(w, h, d);
-      bodyGeo.translate(0, h * 0.5, 0);
-      const body = new THREE.Mesh(bodyGeo, mat);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      bGroup.add(body);
-
-      // Techo / remate arquitectónico
-      const roofH = city.archetype === 'lisboa' ? 1.4 : 0.45;
-      const roofGeo =
-        city.archetype === 'lisboa'
-          ? new THREE.ConeGeometry(Math.max(w, d) * 0.72, roofH + 0.8, 4)
-          : new THREE.BoxGeometry(w * 0.92, roofH, d * 0.92);
-      const roof = new THREE.Mesh(roofGeo, roofMat);
-      if (city.archetype === 'lisboa') {
-        roof.rotation.y = Math.PI / 4;
-        roof.position.y = h + (roofH + 0.8) * 0.5;
+        h = dx < 120 && Math.abs(jz) < 95 ? 6.5 + rand() * 11 : 4.8 + rand() * 8.5;
+        isGlass = dx > 155 && rand() < 0.35;
       } else {
-        roof.position.y = h + roofH * 0.5;
+        // Banda Aceh: extensa ciudad costera baja + algunos edificios de refugio vertical
+        h = rand() < 0.06 ? 11 + rand() * 9 : 3.2 + rand() * 6.8;
+        isGlass = h > 11;
       }
-      bGroup.add(roof);
 
-      const baseY = elevM * HEIGHT_SCALE - 0.35;
-      bGroup.position.set(jx, baseY, jz);
-      group.add(bGroup);
+      const colorHex = city.palette.buildingPalette[Math.floor(rand() * city.palette.buildingPalette.length)];
+      const baseColor = new THREE.Color(colorHex).offsetHSL(
+        (rand() - 0.5) * 0.02,
+        (rand() - 0.5) * 0.06,
+        (rand() - 0.5) * 0.07,
+      );
 
-      buildings.push({
-        group: bGroup,
+      // Periodo natural realista: edificios altos oscilan más lento (T_n ~ 0.1 * pisos)
+      const floors = Math.max(1, h / 1.8);
+      const naturalPeriodS = Math.max(0.18, 0.095 * floors);
+      const omegaN = (2 * Math.PI) / naturalPeriodS;
+
+      const isSoftZone = elevM < 11 || dx < 45;
+
+      const spec = {
         x: jx,
         z: jz,
         elevM,
-        baseY,
-        height: h,
-        naturalFreq: Math.max(1.2, 12 / Math.sqrt(h + 2)),
-        vulnerability: (dx < 32 ? 1.25 : 0.9) * (0.65 + rand() * 0.7),
+        baseY: elevM * HEIGHT_SCALE - 0.4,
+        w,
+        h,
+        d,
+        color: baseColor,
+        isGlass,
+        meshType: isGlass ? 'glass' : 'res',
+        instanceIdx: 0,
+        omegaN,
+        damping: isGlass ? 0.06 : 0.085,
+        isSoftZone,
+        vulnerability: (isSoftZone ? 1.28 : 0.88) * (0.65 + rand() * 0.72),
+        uX: 0,
+        uZ: 0,
+        vX: 0,
+        vZ: 0,
+        liqSink: 0,
         tiltDirX: (rand() - 0.5) * 2,
         tiltDirZ: (rand() - 0.5) * 2,
         damage: 0,
         collapsed: false,
+        collapseY: 0,
+        collapseVel: 0,
         dustSpawned: false,
-        swayX: 0,
-        swayZ: 0,
-      });
+        fireSpawned: false,
+      };
+
+      if (isGlass) {
+        spec.instanceIdx = glassSpecs.length;
+        glassSpecs.push(spec);
+      } else {
+        spec.instanceIdx = resSpecs.length;
+        resSpecs.push(spec);
+      }
+      buildings.push(spec);
+
+      // Balizas rojas de aviación en rascacielos muy altos
+      if (h > 34) {
+        beaconPositions.push([jx, spec.baseY + h + 1.2, jz]);
+      }
     }
   }
 
-  // 2. Infraestructura y Monumentos Icónicos Específicos por Ciudad
-  if (city.archetype === 'costa-verde') {
-    buildCostaVerdeLandmarks(group, vehicles, rand);
-  } else if (city.archetype === 'san-francisco') {
-    buildGoldenGateBridge(group);
-  } else if (city.archetype === 'sendai') {
-    buildPortCranesAndSeawall(group, city.archetype);
-  } else if (city.archetype === 'valparaiso') {
-    buildPortCranesAndSeawall(group, city.archetype);
-  } else if (city.archetype === 'banda-aceh') {
-    buildAcehMosque(group, city.archetype);
-  } else if (city.archetype === 'lisboa') {
-    buildLisboaPraca(group, city.archetype);
+  // Crear InstancedMesh de edificios + techos con pivote en la base (y = 0)
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  unitBox.translate(0, 0.5, 0);
+
+  const glassMesh = new THREE.InstancedMesh(unitBox, glassMat, Math.max(1, glassSpecs.length));
+  glassMesh.castShadow = true;
+  glassMesh.receiveShadow = true;
+  glassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const resMesh = new THREE.InstancedMesh(unitBox, resMat, Math.max(1, resSpecs.length));
+  resMesh.castShadow = true;
+  resMesh.receiveShadow = true;
+  resMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  // Techos / penthouses mecánicos para dar silueta arquitectónica rica
+  const roofGeo = new THREE.BoxGeometry(0.76, 1.0, 0.76);
+  roofGeo.translate(0, 0.5, 0);
+  const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, Math.max(1, buildings.length));
+  roofMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const dummy = new THREE.Object3D();
+
+  glassSpecs.forEach((b, i) => {
+    dummy.position.set(b.x, b.baseY, b.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(b.w, b.h, b.d);
+    dummy.updateMatrix();
+    glassMesh.setMatrixAt(i, dummy.matrix);
+    glassMesh.setColorAt(i, b.color);
+  });
+
+  resSpecs.forEach((b, i) => {
+    dummy.position.set(b.x, b.baseY, b.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(b.w, b.h, b.d);
+    dummy.updateMatrix();
+    resMesh.setMatrixAt(i, dummy.matrix);
+    resMesh.setColorAt(i, b.color);
+  });
+
+  buildings.forEach((b, i) => {
+    b.roofIdx = i;
+    const rh = b.h > 20 ? 1.8 : 0.75;
+    dummy.position.set(b.x, b.baseY + b.h, b.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(b.w, rh, b.d);
+    dummy.updateMatrix();
+    roofMesh.setMatrixAt(i, dummy.matrix);
+  });
+
+  glassMesh.instanceMatrix.needsUpdate = true;
+  if (glassMesh.instanceColor) glassMesh.instanceColor.needsUpdate = true;
+  resMesh.instanceMatrix.needsUpdate = true;
+  if (resMesh.instanceColor) resMesh.instanceColor.needsUpdate = true;
+  roofMesh.instanceMatrix.needsUpdate = true;
+
+  group.add(glassMesh, resMesh, roofMesh);
+
+  // Balizas de aviación en rascacielos
+  if (beaconPositions.length > 0) {
+    const bGeo = new THREE.SphereGeometry(0.65, 8, 8);
+    const beacons = new THREE.InstancedMesh(bGeo, beaconMat, beaconPositions.length);
+    beaconPositions.forEach(([x, y, z], i) => {
+      dummy.position.set(x, y, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      beacons.setMatrixAt(i, dummy.matrix);
+    });
+    group.add(beacons);
   }
 
-  // 3. Vegetación costera (parques del Malecón, palmeras en Acapulco/Aceh, laderas)
+  // Monumentos icónicos, tráfico y objetos flotantes por ciudad
+  if (city.archetype === 'costa-verde') {
+    buildCostaVerdeLandmarks(group, vehicles, floatables, rand);
+  } else if (city.archetype === 'san-francisco') {
+    buildSanFranciscoLandmarks(group, floatables, rand);
+  } else if (city.archetype === 'sendai') {
+    buildSendaiLandmarks(group, floatables, rand);
+  } else if (city.archetype === 'valparaiso') {
+    buildPortAndBoats(group, city.archetype, floatables, rand, true);
+  } else if (city.archetype === 'banda-aceh') {
+    buildAcehLandmarks(group, city.archetype, floatables, rand);
+  } else if (city.archetype === 'lisboa') {
+    buildLisboaLandmarks(group, city.archetype, floatables, rand);
+  } else if (city.archetype === 'acapulco') {
+    buildPortAndBoats(group, city.archetype, floatables, rand, false);
+  } else if (city.archetype === 'wellington') {
+    buildWellingtonLandmarks(group, city.archetype, floatables, rand);
+  }
+
+  // Árboles urbanos y parques costeros (hasta 650 árboles instanciados)
   buildCoastalTrees(group, city, rand);
 
-  return { group, buildings, vehicles, buildingMaterials };
+  return {
+    group,
+    buildings,
+    glassMesh,
+    resMesh,
+    roofMesh,
+    vehicles,
+    floatables,
+    buildingMaterials,
+  };
 }
 
 /**
- * Elementos icónicos de la Costa Verde (Lima, Perú):
- * - Circuito de Playas con señalización y 26 vehículos animados
- * - Puentes peatonales y escaleras de evacuación sobre el acantilado
- * - Faro de la Marina (Miraflores) y terraza Larcomar en el borde del acantilado
- * - Muelle estilo La Rosa Náutica
+ * Monumentos e infraestructura emblemática de la Costa Verde (Lima, Perú) a escala metropolitana:
+ * - Circuito de Playas (6 carriles) con 54 vehículos (autos + buses)
+ * - 7 Puentes Peatonales y Escaleras de Evacuación trepando el acantilado
+ * - Faro de la Marina, Larcomar, Muelle La Rosa Náutica, Cruz del Morro Solar
+ * - Barcos pesqueros/veleros frente a Chorrillos y Miraflores
  */
-function buildCostaVerdeLandmarks(group, vehicles, rand) {
-  // Muelle emblemático (estilo La Rosa Náutica en Miraflores)
-  const pierZ = -18;
-  const pierStartX = getCoastlineX('costa-verde', pierZ) + 4;
+function buildCostaVerdeLandmarks(group, vehicles, floatables, rand) {
+  // Muelle La Rosa Náutica
+  const pierZ = -24;
+  const pierStartX = getCoastlineX('costa-verde', pierZ) + 5;
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x6b5642, roughness: 0.9 });
-  const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(24, 0.5, 2.8), pierMat);
-  pierDeck.position.set(pierStartX - 10, 2.6 * HEIGHT_SCALE, pierZ);
+  const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(34, 0.7, 3.8), pierMat);
+  pierDeck.position.set(pierStartX - 15, 2.8 * HEIGHT_SCALE, pierZ);
   pierDeck.castShadow = true;
   group.add(pierDeck);
 
-  // Pabellón restaurante sobre el muelle
-  const pavMat = new THREE.MeshStandardMaterial({ color: 0xeadfce, roughness: 0.7 });
-  const pav = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.6, 5.2), pavMat);
-  pav.position.set(pierStartX - 20, 2.6 * HEIGHT_SCALE + 1.5, pierZ);
+  const pav = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 3.6, 7.4),
+    new THREE.MeshStandardMaterial({ color: 0xeee2d1, roughness: 0.65 }),
+  );
+  pav.position.set(pierStartX - 30, 2.8 * HEIGHT_SCALE + 2.0, pierZ);
   pav.castShadow = true;
   group.add(pav);
   const pavRoof = new THREE.Mesh(
-    new THREE.ConeGeometry(4.2, 1.8, 4),
-    new THREE.MeshStandardMaterial({ color: 0x265c78, roughness: 0.7 }),
+    new THREE.ConeGeometry(6.0, 2.5, 4),
+    new THREE.MeshStandardMaterial({ color: 0x1e5c78, roughness: 0.6 }),
   );
   pavRoof.rotation.y = Math.PI / 4;
-  pavRoof.position.set(pierStartX - 20, 2.6 * HEIGHT_SCALE + 3.6, pierZ);
+  pavRoof.position.set(pierStartX - 30, 2.8 * HEIGHT_SCALE + 5.0, pierZ);
   group.add(pavRoof);
 
-  // Puentes peatonales y escaleras de evacuación (cruzan el Circuito de Playas y suben el acantilado)
-  const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xd9dee3, roughness: 0.65, metalness: 0.25 });
-  const stairMat = new THREE.MeshStandardMaterial({ color: 0xc2b9a7, roughness: 0.85 });
-  const bridgeZs = [-72, -12, 32, 82];
+  // Puentes peatonales y escaleras de evacuación a lo largo de los 6 km de la Costa Verde
+  const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xdde3e8, roughness: 0.55, metalness: 0.25 });
+  const stairMat = new THREE.MeshStandardMaterial({ color: 0xc4baa8, roughness: 0.85 });
+  const bridgeZs = [-210, -135, -62, 6, 78, 152];
 
   for (const bz of bridgeZs) {
     const cx = getCoastlineX('costa-verde', bz);
-    const roadY = getTerrainY('costa-verde', cx + 15, bz);
-    // Pasarela peatonal sobre la autopista
-    const span = new THREE.Mesh(new THREE.BoxGeometry(15, 0.65, 2.0), bridgeMat);
-    span.position.set(cx + 15.5, roadY + 2.8, bz);
+    const roadY = getTerrainY('costa-verde', cx + 20, bz);
+    const span = new THREE.Mesh(new THREE.BoxGeometry(20, 0.8, 2.6), bridgeMat);
+    span.position.set(cx + 20, roadY + 3.4, bz);
     span.castShadow = true;
     group.add(span);
 
-    // Rampa / escalera de evacuación trepando el acantilado hacia el Malecón (+66m)
-    const steps = 10;
+    const steps = 12;
     for (let s = 0; s < steps; s++) {
       const t = s / (steps - 1);
-      const sx = cx + 22 + t * 17.5;
-      const sy = getTerrainY('costa-verde', sx, bz) + 0.5;
-      const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, 2.2), stairMat);
-      stepMesh.position.set(sx, sy, bz + Math.sin(s * 1.4) * 1.4);
+      const sx = cx + 29 + t * 20;
+      const sy = getTerrainY('costa-verde', sx, bz) + 0.6;
+      const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.8, 2.6), stairMat);
+      stepMesh.position.set(sx, sy, bz + Math.sin(s * 1.4) * 1.8);
       group.add(stepMesh);
     }
   }
 
-  // Faro de la Marina (Malecón Cisneros, Miraflores — franjas azul marino y blanco)
-  const faroZ = -48;
-  const faroX = getCoastlineX('costa-verde', faroZ) + 43;
+  // Faro de la Marina (Malecón Cisneros, Miraflores)
+  const faroZ = -96;
+  const faroX = getCoastlineX('costa-verde', faroZ) + 50;
   const faroY = getTerrainY('costa-verde', faroX, faroZ);
   const faroGroup = new THREE.Group();
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.45 });
   const navyMat = new THREE.MeshStandardMaterial({ color: 0x153969, roughness: 0.5 });
-
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const seg = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1 - i * 0.1, 1.2 - i * 0.1, 2.2, 16),
+      new THREE.CylinderGeometry(1.4 - i * 0.12, 1.55 - i * 0.12, 2.5, 16),
       i % 2 === 0 ? whiteMat : navyMat,
     );
-    seg.position.y = i * 2.2 + 1.1;
+    seg.position.y = i * 2.5 + 1.25;
     seg.castShadow = true;
     faroGroup.add(seg);
   }
   const lantern = new THREE.Mesh(
-    new THREE.SphereGeometry(0.8, 12, 12),
+    new THREE.SphereGeometry(1.0, 12, 12),
     new THREE.MeshBasicMaterial({ color: 0xfff3b0 }),
   );
-  lantern.position.y = 11.4;
+  lantern.position.y = 15.6;
   faroGroup.add(lantern);
   faroGroup.position.set(faroX, faroY, faroZ);
   group.add(faroGroup);
 
-  // Terraza Larcomar empotrada en el borde del acantilado (z ≈ 12)
-  const larcoZ = 12;
-  const larcoX = getCoastlineX('costa-verde', larcoZ) + 39.5;
+  // Centro comercial Larcomar incrustado en el acantilado de Miraflores
+  const larcoZ = 18;
+  const larcoX = getCoastlineX('costa-verde', larcoZ) + 46.5;
   const larcoY = getTerrainY('costa-verde', larcoX, larcoZ);
-  const larcoMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(8.5, 4.2, 22),
-    new THREE.MeshStandardMaterial({ color: 0xd7cbb8, roughness: 0.6 }),
+  const larco = new THREE.Mesh(
+    new THREE.BoxGeometry(11, 5.4, 34),
+    new THREE.MeshStandardMaterial({ color: 0xd9cebc, roughness: 0.55, metalness: 0.15 }),
   );
-  larcoMesh.position.set(larcoX - 1.5, larcoY - 1.2, larcoZ);
-  larcoMesh.castShadow = true;
-  group.add(larcoMesh);
+  larco.position.set(larcoX - 1.5, larcoY - 1.4, larcoZ);
+  larco.castShadow = true;
+  group.add(larco);
 
-  // Señalización vial (línea central amarilla del Circuito de Playas)
+  // Cruz iluminada en la cima del Morro Solar (Chorrillos)
+  const morroZ = 275;
+  const morroX = getCoastlineX('costa-verde', morroZ) + 95;
+  const morroY = getTerrainY('costa-verde', morroX, morroZ);
+  const crossMat = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(1.2, 16, 1.2), crossMat);
+  crossV.position.set(morroX, morroY + 8, morroZ);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 8.5), crossMat);
+  crossH.position.set(morroX, morroY + 12.5, morroZ);
+  group.add(crossV, crossH);
+
+  // Señalización amarilla del Circuito de Playas
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xf4c430 });
-  for (let z = -148; z <= 148; z += 6) {
-    const cx = getCoastlineX('costa-verde', z) + 15.5;
-    const cy = getTerrainY('costa-verde', cx, z) + 0.08;
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 3.0), dashMat);
+  for (let z = -315; z <= 315; z += 9) {
+    const cx = getCoastlineX('costa-verde', z) + 20;
+    const cy = getTerrainY('costa-verde', cx, z) + 0.1;
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 4.2), dashMat);
     dash.position.set(cx, cy, z);
     group.add(dash);
   }
 
-  // Vehículos animados circulando por el Circuito de Playas
-  const carColors = [0xe63946, 0xf1faee, 0x457b9d, 0xf4a261, 0x2a9d8f, 0xadb5bd, 0x22262b];
-  for (let i = 0; i < 26; i++) {
-    const lane = i % 2 === 0 ? -1 : 1; // Norte o Sur
-    const z = -145 + (i / 26) * 290;
+  // 54 vehículos (autos y buses) circulando en doble sentido por el Circuito de Playas
+  const carColors = [0xe63946, 0xf1faee, 0x457b9d, 0xf4a261, 0x2a9d8f, 0xadb5bd, 0x2b303a, 0xffd166];
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6cf });
+  for (let i = 0; i < 54; i++) {
+    const lane = i % 2 === 0 ? -1 : 1;
+    const isBus = i % 7 === 0;
+    const z = -315 + (i / 54) * 630;
     const carMat = new THREE.MeshStandardMaterial({
-      color: carColors[Math.floor(rand() * carColors.length)],
+      color: isBus ? 0x2563eb : carColors[Math.floor(rand() * carColors.length)],
       roughness: 0.35,
       metalness: 0.45,
     });
     const car = new THREE.Group();
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 2.8), carMat);
-    chassis.position.y = 0.45;
+    const len = isBus ? 6.2 : 3.1;
+    const ht = isBus ? 1.85 : 0.72;
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.65, ht, len), carMat);
+    chassis.position.y = ht * 0.55;
     car.add(chassis);
-    const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(1.18, 0.45, 1.45),
-      new THREE.MeshStandardMaterial({ color: 0x1d2b38, roughness: 0.2, metalness: 0.6 }),
-    );
-    cabin.position.set(0, 0.92, -0.1);
-    car.add(cabin);
+    if (!isBus) {
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.38, 0.52, 1.55),
+        new THREE.MeshStandardMaterial({ color: 0x1a2836, roughness: 0.2, metalness: 0.65 }),
+      );
+      cabin.position.set(0, 1.05, -0.1);
+      car.add(cabin);
+    }
+    const headlight = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.22, 0.15), headMat);
+    headlight.position.set(0, 0.55, lane > 0 ? len * 0.5 : -len * 0.5);
+    car.add(headlight);
 
-    const cx = getCoastlineX('costa-verde', z) + 15.5 + lane * 2.2;
+    const cx = getCoastlineX('costa-verde', z) + 20 + lane * (2.6 + (i % 3) * 1.1);
     const cy = getTerrainY('costa-verde', cx, z);
     car.position.set(cx, cy, z);
     group.add(car);
@@ -604,179 +807,344 @@ function buildCostaVerdeLandmarks(group, vehicles, rand) {
     vehicles.push({
       mesh: car,
       lane,
+      laneOffset: 20 + lane * (2.6 + (i % 3) * 1.1),
       z,
-      speed: (8 + rand() * 7) * lane,
+      initZ: z,
+      speed: (11 + rand() * 10) * lane,
       swept: false,
       vx: 0,
       vz: 0,
     });
   }
+
+  // Embarcaciones pesqueras y veleros frente a Chorrillos y Miraflores
+  spawnHarborBoats(group, 'costa-verde', floatables, rand, 18);
 }
 
 /**
- * Puente colgante icónico rojo estilo Golden Gate para San Francisco
+ * San Francisco: Golden Gate a escala monumental + Transamerica Pyramid + Salesforce Tower + Barcos
  */
-function buildGoldenGateBridge(group) {
-  const bridgeGroup = new THREE.Group();
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.55, metalness: 0.35 });
+function buildSanFranciscoLandmarks(group, floatables, rand) {
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.5, metalness: 0.35 });
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x343a40, roughness: 0.85 });
 
-  const z = -66;
-  const deckY = 14;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(128, 1.2, 5.2), roadMat);
-  deck.position.set(-28, deckY, z);
+  const z = -125;
+  const deckY = 22;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(250, 1.6, 8.2), roadMat);
+  deck.position.set(-55, deckY, z);
   deck.castShadow = true;
-  bridgeGroup.add(deck);
+  group.add(deck);
 
-  const towerXs = [-62, 6];
-  for (const tx of towerXs) {
-    for (const tz of [-2.2, 2.2]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.8, 38, 1.6), redMat);
-      leg.position.set(tx, 16, z + tz);
+  for (const tx of [-120, 12]) {
+    for (const tz of [-3.6, 3.6]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.8, 66, 2.4), redMat);
+      leg.position.set(tx, 29, z + tz);
       leg.castShadow = true;
-      bridgeGroup.add(leg);
+      group.add(leg);
     }
-    for (const cy of [12, 22, 31]) {
-      const cross = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.3, 5.6), redMat);
+    for (const cy of [18, 34, 48, 59]) {
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.8, 9.2), redMat);
       cross.position.set(tx, cy, z);
-      bridgeGroup.add(cross);
+      group.add(cross);
     }
   }
 
-  // Cables parabólicos principales
-  for (const tz of [-2.2, 2.2]) {
+  // Cables parabólicos + tirantes verticales
+  for (const tz of [-3.6, 3.6]) {
     const pts = [];
-    for (let i = 0; i <= 24; i++) {
-      const u = i / 24;
-      const x = -62 + u * 68;
+    for (let i = 0; i <= 32; i++) {
+      const u = i / 32;
+      const x = -120 + u * 132;
       const sag = Math.pow((u - 0.5) * 2, 2);
-      const y = deckY + 1.5 + sag * 19.5;
+      const y = deckY + 2.2 + sag * 36.0;
       pts.push(new THREE.Vector3(x, y, z + tz));
+      if (i % 3 === 0 && i > 0 && i < 32) {
+        const cableH = y - deckY;
+        const susp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, cableH, 4), redMat);
+        susp.position.set(x, deckY + cableH * 0.5, z + tz);
+        group.add(susp);
+      }
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.32, 6, false), redMat);
-    bridgeGroup.add(tube);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.48, 8, false), redMat));
   }
 
-  group.add(bridgeGroup);
+  // Transamerica Pyramid en el Distrito Financiero
+  const pyX = 88;
+  const pyZ = 28;
+  const pyY = getTerrainY('san-francisco', pyX, pyZ);
+  const pyramid = new THREE.Mesh(
+    new THREE.ConeGeometry(10.5, 68, 4),
+    new THREE.MeshStandardMaterial({ color: 0xe9edf0, roughness: 0.45, metalness: 0.2 }),
+  );
+  pyramid.rotation.y = Math.PI / 4;
+  pyramid.position.set(pyX, pyY + 34, pyZ);
+  pyramid.castShadow = true;
+  group.add(pyramid);
+
+  // Salesforce Tower (obelisk de vidrio curvo)
+  const sfX = 112;
+  const sfZ = 66;
+  const sfY = getTerrainY('san-francisco', sfX, sfZ);
+  const sfTower = new THREE.Mesh(
+    new THREE.CylinderGeometry(5.2, 7.6, 76, 18),
+    new THREE.MeshStandardMaterial({ color: 0x9ec0db, roughness: 0.25, metalness: 0.6 }),
+  );
+  sfTower.position.set(sfX, sfY + 38, sfZ);
+  sfTower.castShadow = true;
+  group.add(sfTower);
+
+  spawnHarborBoats(group, 'san-francisco', floatables, rand, 18);
 }
 
 /**
- * Grúas portuarias pórtico (Sendai y Valparaíso)
+ * Sendai / Bahía de Tokio: Torre de Comunicaciones estilo Tokyo Tower, Grúas Portuarias,
+ * Contenedores flotantes arrastrables y Viaducto Costero
  */
-function buildPortCranesAndSeawall(group, archetype) {
-  const craneRed = new THREE.MeshStandardMaterial({ color: 0xd14434, roughness: 0.55, metalness: 0.3 });
-  const craneWhite = new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.55 });
-  const zs = [-52, -26, 2, 30];
+function buildSendaiLandmarks(group, floatables, rand) {
+  buildPortAndBoats(group, 'sendai', floatables, rand, true);
 
-  for (const z of zs) {
-    const cx = getCoastlineX(archetype, z) + 12;
-    const cy = getTerrainY(archetype, cx, z);
-    const crane = new THREE.Group();
-    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 13, 0.9), craneRed);
-    leg1.position.set(0, 6.5, -2);
-    const leg2 = leg1.clone();
-    leg2.position.z = 2;
-    const boom = new THREE.Mesh(new THREE.BoxGeometry(16, 1.0, 1.4), craneWhite);
-    boom.position.set(-4, 12.2, 0);
-    crane.add(leg1, leg2, boom);
-    crane.position.set(cx, cy, z);
-    group.add(crane);
+  // Torre roja/blanca estilo Tokyo Tower en el skyline interior
+  const tx = 148;
+  const tz = -18;
+  const ty = getTerrainY('sendai', tx, tz);
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xe03c28, roughness: 0.45 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.45 });
+  for (let i = 0; i < 6; i++) {
+    const rBot = 9.5 - i * 1.45;
+    const rTop = Math.max(0.8, rBot - 1.4);
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 14, 4), i % 2 === 0 ? redMat : whiteMat);
+    seg.rotation.y = Math.PI / 4;
+    seg.position.set(tx, ty + i * 14 + 7, tz);
+    seg.castShadow = true;
+    group.add(seg);
   }
 }
 
 /**
- * Mezquita histórica costera de Banda Aceh (punto de referencia icónico)
+ * Grúas portuarias + contenedores flotantes + barcos en puerto
  */
-function buildAcehMosque(group, archetype) {
-  const x = 44;
-  const z = -6;
+function buildPortAndBoats(group, archetype, floatables, rand, withPort) {
+  if (withPort) {
+    const craneRed = new THREE.MeshStandardMaterial({ color: 0xd14434, roughness: 0.55, metalness: 0.3 });
+    const craneWhite = new THREE.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.55 });
+    const zs = [-140, -85, -30, 25, 80, 135];
+
+    for (const z of zs) {
+      const cx = getCoastlineX(archetype, z) + 18;
+      const cy = getTerrainY(archetype, cx, z);
+      const crane = new THREE.Group();
+      const leg1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 18, 1.3), craneRed);
+      leg1.position.set(0, 9, -3);
+      const leg2 = leg1.clone();
+      leg2.position.z = 3;
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 2.0), craneWhite);
+      boom.position.set(-6, 17.2, 0);
+      crane.add(leg1, leg2, boom);
+      crane.position.set(cx, cy, z);
+      group.add(crane);
+    }
+
+    // 48 contenedores marítimos apilados en la terminal portuaria (flotan y se arrastran con el tsunami!)
+    const contColors = [0xd6453a, 0x2a6fb3, 0x2e8b57, 0xe09f3e, 0x6c757d];
+    const contGeo = new THREE.BoxGeometry(2.4, 2.2, 5.8);
+    for (let i = 0; i < 48; i++) {
+      const z = -150 + (i % 16) * 19 + (rand() - 0.5) * 4;
+      const row = Math.floor(i / 16);
+      const x = getCoastlineX(archetype, z) + 23 + row * 4.2;
+      const groundY = getTerrainY(archetype, x, z);
+      const mesh = new THREE.Mesh(
+        contGeo,
+        new THREE.MeshStandardMaterial({
+          color: contColors[i % contColors.length],
+          roughness: 0.6,
+          metalness: 0.3,
+        }),
+      );
+      mesh.castShadow = true;
+      mesh.position.set(x, groundY + 1.1, z);
+      group.add(mesh);
+
+      floatables.push({
+        mesh,
+        type: 'container',
+        initX: x,
+        initY: groundY + 1.1,
+        initZ: z,
+        x,
+        y: groundY + 1.1,
+        z,
+        vx: 0,
+        vz: 0,
+        draftM: 1.6,
+        floating: false,
+      });
+    }
+  }
+
+  spawnHarborBoats(group, archetype, floatables, rand, 18);
+}
+
+/**
+ * Embarcaciones flotantes en el puerto/bahía que suben con el tsunami y son arrojadas a tierra
+ */
+function spawnHarborBoats(group, archetype, floatables, rand, count) {
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.45 });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1d4e78, roughness: 0.4 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0xc24934, roughness: 0.6 });
+
+  for (let i = 0; i < count; i++) {
+    const z = -230 + (i / count) * 460 + (rand() - 0.5) * 18;
+    const x = getCoastlineX(archetype, z) - (22 + rand() * 52);
+    const boat = new THREE.Group();
+    const isLarge = i % 4 === 0;
+    const s = isLarge ? 1.7 : 1.0;
+
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2 * s, 1.4 * s, 8.2 * s), i % 3 === 0 ? deckMat : hullMat);
+    hull.position.y = 0.6 * s;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2 * s, 1.4 * s, 3.0 * s), cabinMat);
+    cab.position.set(0, 1.8 * s, -0.8 * s);
+    boat.add(hull, cab);
+    boat.rotation.y = (rand() - 0.5) * 1.4;
+    boat.position.set(x, 0.2, z);
+    group.add(boat);
+
+    floatables.push({
+      mesh: boat,
+      type: 'boat',
+      initX: x,
+      initY: 0.2,
+      initZ: z,
+      x,
+      y: 0.2,
+      z,
+      vx: 0,
+      vz: 0,
+      draftM: 0.1,
+      floating: true,
+    });
+  }
+}
+
+function buildAcehLandmarks(group, archetype, floatables, rand) {
+  const x = 86;
+  const z = -12;
   const y = getTerrainY(archetype, x, z);
   const mosque = new THREE.Group();
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf5f5f0, roughness: 0.5 });
-  const domeMat = new THREE.MeshStandardMaterial({ color: 0x20272e, roughness: 0.4, metalness: 0.25 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf6f6f0, roughness: 0.45 });
+  const domeMat = new THREE.MeshStandardMaterial({ color: 0x1e252c, roughness: 0.35, metalness: 0.25 });
 
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(18, 6, 22), whiteMat);
-  hall.position.y = 3;
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(28, 9, 36), whiteMat);
+  hall.position.y = 4.5;
   hall.castShadow = true;
   mosque.add(hall);
 
-  const mainDome = new THREE.Mesh(new THREE.SphereGeometry(5.5, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
-  mainDome.position.y = 6;
+  const mainDome = new THREE.Mesh(new THREE.SphereGeometry(8.5, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
+  mainDome.position.y = 9;
   mosque.add(mainDome);
 
-  for (const dz of [-7, 7]) {
-    const sideDome = new THREE.Mesh(new THREE.SphereGeometry(3.1, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
-    sideDome.position.set(0, 6, dz);
+  for (const [dx, dz] of [[-8, -11], [-8, 11], [8, -11], [8, 11]]) {
+    const sideDome = new THREE.Mesh(new THREE.SphereGeometry(4.2, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
+    sideDome.position.set(dx, 9, dz);
     mosque.add(sideDome);
   }
-  const minaret = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 18, 12), whiteMat);
-  minaret.position.set(-12, 9, 0);
+  const minaret = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 28, 12), whiteMat);
+  minaret.position.set(-18, 14, 0);
   mosque.add(minaret);
 
   mosque.position.set(x, y, z);
   group.add(mosque);
+  spawnHarborBoats(group, archetype, floatables, rand, 22);
 }
 
-/**
- * Praça do Comércio en la ribera del Tajo (Lisboa)
- */
-function buildLisboaPraca(group, archetype) {
-  const x = 22;
+function buildLisboaLandmarks(group, archetype, floatables, rand) {
+  // Praça do Comércio monumental
+  const x = 34;
   const z = 0;
   const y = getTerrainY(archetype, x, z);
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe6c35c, roughness: 0.65 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe6c35c, roughness: 0.62 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xb24e35, roughness: 0.8 });
 
   const plaza = new THREE.Group();
-  const northWing = new THREE.Mesh(new THREE.BoxGeometry(20, 5.5, 4.5), yellowMat);
-  northWing.position.set(0, 2.75, -14);
+  const northWing = new THREE.Mesh(new THREE.BoxGeometry(30, 8, 6.5), yellowMat);
+  northWing.position.set(0, 4, -22);
   const southWing = northWing.clone();
-  southWing.position.z = 14;
-  const backWing = new THREE.Mesh(new THREE.BoxGeometry(5, 6.2, 32), yellowMat);
-  backWing.position.set(9.5, 3.1, 0);
-  const arch = new THREE.Mesh(new THREE.BoxGeometry(5.8, 10.5, 6.5), new THREE.MeshStandardMaterial({ color: 0xebe6d8, roughness: 0.6 }));
-  arch.position.set(9.5, 5.25, 0);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(5.4, 1.0, 32.5), roofMat);
-  roof.position.set(9.5, 6.7, 0);
-
+  southWing.position.z = 22;
+  const backWing = new THREE.Mesh(new THREE.BoxGeometry(7.5, 9, 50), yellowMat);
+  backWing.position.set(14, 4.5, 0);
+  const arch = new THREE.Mesh(new THREE.BoxGeometry(8.5, 16, 10), new THREE.MeshStandardMaterial({ color: 0xede8dc, roughness: 0.55 }));
+  arch.position.set(14, 8, 0);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(8, 1.4, 51), roofMat);
+  roof.position.set(14, 9.7, 0);
   plaza.add(northWing, southWing, backWing, arch, roof);
   plaza.position.set(x, y, z);
   group.add(plaza);
+
+  // Puente 25 de Abril (rojo icónico sobre el estuario del Tajo al sur)
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xb8362a, roughness: 0.55, metalness: 0.3 });
+  const bz = 165;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(220, 1.5, 7), new THREE.MeshStandardMaterial({ color: 0x3a4046 }));
+  deck.position.set(-60, 21, bz);
+  group.add(deck);
+  for (const tx of [-115, 5]) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(3.2, 54, 7.5), redMat);
+    t.position.set(tx, 25, bz);
+    group.add(t);
+  }
+
+  spawnHarborBoats(group, archetype, floatables, rand, 18);
+}
+
+function buildWellingtonLandmarks(group, archetype, floatables, rand) {
+  // Edificio circular escalonado estilo The Beehive
+  const bx = 56;
+  const bz = -24;
+  const by = getTerrainY(archetype, bx, bz);
+  const beeGroup = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd9d7cf, roughness: 0.55 });
+  for (let i = 0; i < 6; i++) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(8.2 - i * 0.75, 8.6 - i * 0.75, 2.2, 20), stoneMat);
+    ring.position.y = i * 2.2 + 1.1;
+    beeGroup.add(ring);
+  }
+  beeGroup.position.set(bx, by, bz);
+  group.add(beeGroup);
+
+  buildPortAndBoats(group, archetype, floatables, rand, true);
 }
 
 /**
- * Vegetación instanciada en parques y laderas (alta eficiencia)
+ * 650 árboles instanciados en parques del Malecón, colinas y avenidas
  */
 function buildCoastalTrees(group, city, rand) {
   const positions = [];
-  for (let i = 0; i < 260; i++) {
-    const z = (rand() - 0.5) * 290;
+  for (let i = 0; i < 650; i++) {
+    const z = (rand() - 0.5) * 650;
     const coastX = getCoastlineX(city.archetype, z);
     let dx;
     if (city.archetype === 'costa-verde') {
-      // Parques verdes a lo largo del borde del Malecón de Miraflores / Barranco
-      dx = rand() < 0.72 ? 39 + rand() * 9.5 : 5 + rand() * 4;
+      dx = rand() < 0.55 ? 46 + rand() * 11 : 60 + rand() * 250;
     } else {
-      dx = 6 + rand() * 115;
+      dx = 12 + rand() * 290;
     }
     const x = coastX + dx;
+    if (isUrbanRoad(city.archetype, x, z)) continue;
     const elevM = getElevationMeters(city.archetype, x, z);
-    if (elevM < 1.8) continue;
-    const elevR = getElevationMeters(city.archetype, x + 2, z);
-    if (Math.abs(elevR - elevM) > 3.2) continue;
-    positions.push([x, elevM * HEIGHT_SCALE, z, 0.7 + rand() * 0.7]);
+    if (elevM < 2.2) continue;
+    const elevR = getElevationMeters(city.archetype, x + 2.5, z);
+    if (Math.abs(elevR - elevM) > 3.6) continue;
+    positions.push([x, elevM * HEIGHT_SCALE, z, 0.8 + rand() * 0.9]);
   }
 
   if (positions.length === 0) return;
 
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 6);
-  trunkGeo.translate(0, 1.1, 0);
-  const crownGeo = new THREE.ConeGeometry(1.35, 3.1, 7);
-  crownGeo.translate(0, 3.2, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6);
+  trunkGeo.translate(0, 1.3, 0);
+  const crownGeo = new THREE.ConeGeometry(1.75, 3.9, 7);
+  crownGeo.translate(0, 3.8, 0);
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.9 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0x2f6336, roughness: 0.85 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0x2d6836, roughness: 0.85 });
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, positions.length);
   const crowns = new THREE.InstancedMesh(crownGeo, crownMat, positions.length);

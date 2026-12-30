@@ -93,7 +93,8 @@ body {
 /* Banner dinámico de alerta */
 .alert-banner {
   flex: 1;
-  max-width: 600px;
+  min-width: 0;
+  max-width: 620px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -103,15 +104,19 @@ body {
   background: var(--glass);
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.025em;
   text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: all 0.25s ease;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+#alert-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .alert-banner.state-calm {
