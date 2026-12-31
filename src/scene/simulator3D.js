@@ -611,26 +611,26 @@ export class Simulator3D {
       this.infOceanMesh.position.y = engine.params.tideOffsetM * HEIGHT_SCALE - 0.1;
     }
 
-    // 2. Vibración física del terreno y cámara
+    // 2. Vibración física realista del terreno y cámara (sólida y sin efecto rebote)
     if (snapshot.active && !snapshot.paused && snapshot.accel.mag > 0.008) {
-      const shakeScale = 3.2;
+      const shakeScale = 1.65;
       this.worldRoot.position.set(
         snapshot.accel.x * shakeScale,
-        snapshot.accel.z * shakeScale * 0.65,
+        snapshot.accel.z * shakeScale * 0.55,
         snapshot.accel.y * shakeScale,
       );
       if (!this.cameraLerp) {
-        this.camera.position.x += (Math.random() - 0.5) * snapshot.accel.mag * 0.55;
-        this.camera.position.y += (Math.random() - 0.5) * snapshot.accel.mag * 0.38;
+        this.camera.position.x += (Math.random() - 0.5) * snapshot.accel.mag * 0.26;
+        this.camera.position.y += (Math.random() - 0.5) * snapshot.accel.mag * 0.18;
       }
     } else {
-      this.worldRoot.position.lerp(new THREE.Vector3(0, 0, 0), 0.2);
+      this.worldRoot.position.lerp(new THREE.Vector3(0, 0, 0), 0.22);
     }
 
     // 3. Ondas sísmicas 3D
     this.updateSeismicRings(snapshot);
 
-    // 4. Física de oscilador armónico + licuefacción + colapso para los 1,500+ edificios
+    // 4. Física estructural rígida y realista + licuefacción costera + colapso selectivo
     this.updateBuildings(simDt, engine, snapshot);
 
     // 5. Vehículos costeros y objetos flotantes (barcos + contenedores)
@@ -697,103 +697,106 @@ export class Simulator3D {
   }
 
   /**
-   * Física estructural real por edificio (oscilador amortiguado SDOF + licuefacción + colapso)
+   * Física estructural rígida y realista por edificio:
+   * - Oscilación elástica contenida (0.3°–2.0° máx.) sin efecto "gelatina"
+   * - Torres modernas antisísmicas resisten mucho mejor que edificaciones vulnerables
+   * - Licuefacción localizada solo en rellenos costeros bajos (< 7.5 m)
+   * - Colapso vertical controlado con polvo e incendios secundarios selectivos
    */
   updateBuildings(dt, engine, snapshot) {
     if (!this.buildings || !this.glassMesh || !this.resMesh || !this.roofMesh) return;
 
     const theme = TIME_THEMES[this.timeOfDay] || TIME_THEMES.day;
-    const flicker = snapshot.active && snapshot.accel.mag > 0.22 ? 0.5 + Math.random() * 0.5 : 1.0;
-    const gridPower = Math.max(0.06, 1 - snapshot.blackoutFactor) * flicker;
+    const flicker = snapshot.active && snapshot.accel.mag > 0.22 ? 0.55 + Math.random() * 0.45 : 1.0;
+    const gridPower = Math.max(0.08, 1 - snapshot.blackoutFactor) * flicker;
     for (const mat of this.buildingMaterials) {
       mat.emissiveIntensity = theme.windowEmissive * gridPower;
     }
 
     if (!snapshot.active || dt <= 0) return;
 
-    // Sub-paso estable para integración del oscilador armónico
-    const subDt = Math.min(0.025, dt);
-    const axHi = snapshot.accel.x;
-    const ayHi = snapshot.accel.y;
-    const axLo = snapshot.accel.lowFreqX;
-    const ayLo = snapshot.accel.lowFreqY;
+    const ax = snapshot.accel.x;
+    const ay = snapshot.accel.y;
+    const mag = snapshot.accel.mag;
     const liq = snapshot.liquefactionIndex;
 
     const dummy = this.dummyObj;
     let glassDirty = false;
     let resDirty = false;
     let damagedCount = 0;
+    const smooth = Math.min(1, dt * 11);
 
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
 
-      // Acoplamiento modal: edificios altos responden mucho más a ondas superficiales de periodo largo
-      const tallWeight = Math.min(1, b.h / 32);
-      const driveX = (axHi * (1 - tallWeight * 0.5) + axLo * (0.6 + tallWeight * 1.35)) * 18.0;
-      const driveZ = (ayHi * (1 - tallWeight * 0.5) + ayLo * (0.6 + tallWeight * 1.35)) * 18.0;
+      // Resistencia estructural: torres modernas antisísmicas soportan mucho mejor que bloques antiguos
+      const codeFactor = b.isGlass ? 0.48 : 0.92;
+      const effVuln = b.vulnerability * codeFactor;
 
-      // Ecuación diferencial del oscilador armónico amortiguado: a = -drive - 2*zeta*w*v - w^2*u
-      const w2 = b.omegaN * b.omegaN;
-      const c2 = 2 * b.damping * b.omegaN;
-      const accX = -driveX - c2 * b.vX - w2 * b.uX;
-      const accZ = -driveZ - c2 * b.vZ - w2 * b.uZ;
-
-      b.vX = (b.vX + accX * subDt) * 0.992;
-      b.vZ = (b.vZ + accZ * subDt) * 0.992;
-      b.uX = Math.max(-0.35, Math.min(0.35, b.uX + b.vX * subDt));
-      b.uZ = Math.max(-0.35, Math.min(0.35, b.uZ + b.vZ * subDt));
-
-      // Deriva inter-piso (Inter-Story Drift Ratio) -> acumulación real de fatiga estructural
-      const drift = Math.hypot(b.uX, b.uZ);
-      if (drift > 0.025) {
-        b.damage = Math.min(1, b.damage + dt * (drift - 0.02) * 1.65 * b.vulnerability);
+      // 1. Oscilación elástica rígida (máx ±0.032 rad ≈ ±1.8° incluso en rascacielos durante Mw 9.0)
+      if (!b.collapsed) {
+        const flex = Math.min(0.032, 0.004 + b.h * 0.0007);
+        const freq = Math.max(2.2, 11.5 / Math.sqrt(b.h + 2.5));
+        const targetX = Math.max(-0.034, Math.min(0.034, ax * flex * Math.sin(this.elapsedTime * freq + i * 0.7)));
+        const targetZ = Math.max(-0.034, Math.min(0.034, ay * flex * Math.cos(this.elapsedTime * freq + i * 0.5)));
+        b.uX += (targetX - b.uX) * smooth;
+        b.uZ += (targetZ - b.uZ) * smooth;
+      } else {
+        // Los escombros colapsados no oscilan
+        b.uX *= 0.85;
+        b.uZ *= 0.85;
       }
 
-      // Licuefacción en zonas costeras bajas/blandas (hundimiento e inclinación permanente)
-      if (b.isSoftZone && liq > 0.25) {
-        const targetSink = Math.min(b.h * 0.22, (liq - 0.25) * 4.2 * b.vulnerability);
-        b.liqSink += (targetSink - b.liqSink) * Math.min(1, dt * 0.65);
-        b.damage = Math.min(1, b.damage + dt * (liq - 0.25) * 0.055 * b.vulnerability);
+      // 2. Daño sísmico realista calibrado por PGA (> 0.30 g)
+      if (mag > 0.3) {
+        b.damage = Math.min(1, b.damage + dt * (mag - 0.28) * 0.042 * effVuln);
       }
 
-      // Impacto hidrodinámico del tsunami en la base del edificio
-      if (snapshot.tsunamiActive) {
+      // 3. Licuefacción localizada en rellenos costeros bajos y saturados (< 7.5 m)
+      if (b.elevM < 7.5 && liq > 0.35) {
+        const targetSink = Math.min(b.h * 0.14, (liq - 0.35) * 1.9 * effVuln);
+        b.liqSink += (targetSink - b.liqSink) * Math.min(1, dt * 0.5);
+        b.damage = Math.min(1, b.damage + dt * (liq - 0.35) * 0.025 * effVuln);
+      }
+
+      // 4. Fuerza hidrodinámica del tsunami si la ola golpea edificios en zona baja
+      if (snapshot.tsunamiActive && b.elevM < 34) {
         const coastOff = getCoastlineX(this.city.archetype, b.z);
         const waterM = engine.evaluateTsunamiProfileAtX(b.x - coastOff, b.z);
         const floodDepth = waterM - b.elevM;
-        if (floodDepth > 1.6) {
-          b.damage = Math.min(1, b.damage + dt * (floodDepth * 0.055) * b.vulnerability);
-          b.uX = Math.min(0.35, b.uX + floodDepth * 0.008 * dt);
+        if (floodDepth > 2.0) {
+          b.damage = Math.min(1, b.damage + dt * (floodDepth * 0.042) * effVuln);
         }
       }
 
-      if (b.damage > 0.28) damagedCount++;
+      if (b.damage > 0.35) damagedCount++;
 
-      // Colapso acelerado por gravedad al superar umbral de daño
-      if (b.damage > 0.68 && !b.collapsed) {
+      // 5. Colapso selectivo y controlado solo en estructuras severamente dañadas (> 0.78)
+      if (b.damage > 0.78 && !b.collapsed) {
         b.collapsed = true;
         if (!b.dustSpawned) {
           b.dustSpawned = true;
           this.spawnDustBurst(b.x, b.baseY + 2.5, b.z, 3);
         }
-        if (!b.fireSpawned && Math.random() < 0.14) {
+        if (!b.fireSpawned && Math.random() < 0.18) {
           b.fireSpawned = true;
-          this.spawnFireBurst(b.x, b.baseY + 1.5, b.z, 4);
+          this.spawnFireBurst(b.x, b.baseY + 1.5, b.z, 3);
         }
       }
 
       if (b.collapsed) {
-        b.collapseVel += 14.5 * dt;
-        const maxSink = b.h * 0.56;
+        b.collapseVel += 11.5 * dt;
+        const maxSink = b.h * 0.44;
         b.collapseY = Math.min(maxSink, b.collapseY + b.collapseVel * dt);
       }
 
-      // Solo actualizar matriz si hay movimiento o deformación
-      if (drift > 0.001 || b.damage > 0.01 || b.liqSink > 0.01 || b.collapsed) {
+      const activeMotion = Math.abs(b.uX) > 0.0005 || Math.abs(b.uZ) > 0.0005 || b.damage > 0.02 || b.liqSink > 0.01 || b.collapsed;
+      if (activeMotion) {
         const curY = b.baseY - b.liqSink - b.collapseY;
-        const tiltFrac = b.collapsed ? 0.34 : b.damage * 0.11 + b.liqSink * 0.03;
-        const rotZ = -b.uX * 1.15 + tiltFrac * b.tiltDirX;
-        const rotX = b.uZ * 1.15 + tiltFrac * b.tiltDirZ;
+        // Inclinación permanente contenida y creíble (máx ~7° al colapsar, ~2° si está dañado)
+        const permTilt = b.collapsed ? 0.11 : b.damage * 0.028 + b.liqSink * 0.018;
+        const rotZ = -b.uX + permTilt * b.tiltDirX;
+        const rotX = b.uZ + permTilt * b.tiltDirZ;
 
         dummy.position.set(b.x, curY, b.z);
         dummy.rotation.set(rotX, 0, rotZ);
@@ -808,7 +811,7 @@ export class Simulator3D {
           resDirty = true;
         }
 
-        // Techo / penthouse acoplado al techo inclinado del edificio
+        // Techo / penthouse rígidamente acoplado a la estructura
         const rh = b.h > 20 ? 1.8 : 0.75;
         const topOffX = -Math.sin(rotZ) * b.h;
         const topOffZ = Math.sin(rotX) * b.h;
