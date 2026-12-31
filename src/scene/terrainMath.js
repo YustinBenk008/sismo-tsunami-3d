@@ -1,11 +1,11 @@
 /**
- * Topografía y batimetría procedimental de gran escala (720×720 u ≈ 6.5 km de costa)
- * con mallas viales urbanas, cabos/bahías realistas, quebradas en la Costa Verde
- * (Bajada Balta, Armendáriz, Morro Solar) y defensas costeras.
+ * Generación determinística de topografía, batimetría y líneas de costa 3D
+ * para cada ciudad costera. Todas las alturas reales están en metros y se convierten
+ * a unidades de escena con HEIGHT_SCALE.
  */
 
-export const WORLD_SIZE = 720; // -360 .. +360 (océano profundo -> gran metrópoli interior)
-export const HEIGHT_SCALE = 0.48; // 1 metro real = 0.48 unidades 3D
+export const WORLD_SIZE = 340; // -170 .. +170 en X (mar -> tierra) y Z (a lo largo de la costa)
+export const HEIGHT_SCALE = 0.45; // 1 metro real = 0.45 unidades de escena 3D
 
 function hash2D(x, z) {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
@@ -48,45 +48,44 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * Traza la línea de costa X(z) para cada ciudad a escala metropolitana
+ * Desplazamiento X de la línea de costa natural según Z (forma de bahías, ensenadas o acantilados).
  */
 export function getCoastlineX(archetype, z) {
   switch (archetype) {
     case 'costa-verde': {
-      // Gran arco de la Bahía de Lima (Miraflores–Barranco–Chorrillos) con ensenadas entre espigones
-      const bayCurve = Math.sin(z * 0.0072) * 11 + (z * z) * 0.00016;
-      const chorrillosPromontory = -smoothstep(185, 290, z) * 26; // Saliente del Morro Solar / La Herradura
-      const scallops = Math.sin(z * 0.068) * 1.8;
-      return -8 + bayCurve + chorrillosPromontory + scallops;
+      // Suave arco de la bahía de Miraflores–Barranco–Chorrillos + pequeñas ensenadas entre espigones
+      const bayCurve = Math.sin(z * 0.014) * 5.5 + (z * z) * 0.00028;
+      const scallops = Math.sin(z * 0.095) * 1.4;
+      return -2 + bayCurve + scallops;
     }
     case 'acapulco': {
-      // Gran bahía en herradura con cabos rocosos al norte y sur
-      return 28 - Math.pow(z / 210, 2) * 74 + Math.sin(z * 0.025) * 4;
+      // Bahía semicircular pronunciada con cabos en los extremos norte y sur
+      return 12 - Math.pow(z / 95, 2) * 34 + Math.sin(z * 0.05) * 2;
     }
     case 'valparaiso': {
-      // Amplia bahía portuaria con promontorios en ambos extremos
-      return 12 - Math.pow((z + 15) / 230, 2) * 52 + Math.sin(z * 0.018) * 5;
+      // Ensenada portuaria abierta con promontorio al sur
+      return 4 - Math.pow((z + 10) / 110, 2) * 22 + Math.sin(z * 0.03) * 3;
     }
     case 'san-francisco': {
-      // Estrecho del Golden Gate al norte (z < -95) + frente marítimo de Marina/Embarcadero
-      const strait = smoothstep(-75, -165, z) * 58;
-      return -6 + Math.sin(z * 0.014) * 7 + strait;
+      // Estrecho del Golden Gate al norte (z < -48) + frente de la Marina
+      const strait = smoothstep(-35, -75, z) * 26;
+      return -2 + Math.sin(z * 0.025) * 4 + strait;
     }
     case 'lisboa': {
-      // Amplia ribera del estuario del Tajo
-      return 4 + Math.sin(z * 0.012) * 8;
+      // Ribera del estuario del Tajo con muelle de Praça do Comércio
+      return 2 + Math.sin(z * 0.022) * 4;
     }
     case 'banda-aceh': {
-      // Extenso delta costero con desembocadura fluvial suave
-      return -10 + Math.sin(z * 0.011) * 14;
+      // Delta costero suave con estuario central
+      return -4 + Math.sin(z * 0.018) * 7;
     }
     case 'sendai': {
-      // Litoral aluvial extenso con dársena portuaria
-      return -14 + Math.sin(z * 0.009) * 5;
+      // Costa recta aluvial con muelle portuario
+      return -6 + Math.sin(z * 0.015) * 2.5;
     }
     case 'wellington': {
-      // Bahía portuaria profunda rodeada de colinas
-      return 8 - Math.pow(z / 245, 2) * 42 + Math.sin(z * 0.022) * 5;
+      // Puerto protegido en forma de arco
+      return 3 - Math.pow(z / 120, 2) * 18 + Math.sin(z * 0.04) * 3;
     }
     default:
       return 0;
@@ -94,167 +93,127 @@ export function getCoastlineX(archetype, z) {
 }
 
 /**
- * Indica si una coordenada terrestre corresponde a una avenida o calle principal de la cuadrícula urbana
- */
-export function isUrbanRoad(archetype, x, z) {
-  const coastX = getCoastlineX(archetype, z);
-  const dx = x - coastX;
-  if (dx < 8) return false;
-
-  if (archetype === 'costa-verde') {
-    // Circuito de Playas (6 carriles junto a la playa)
-    if (dx >= 12.5 && dx <= 27.5) return true;
-    // Malecón de Miraflores (avenida panorámica al borde del acantilado)
-    if (dx >= 54 && dx <= 61) return true;
-    // Avenidas transversales y longitudinales de Miraflores / Barranco / San Isidro
-    if (dx > 62) {
-      const modX = Math.abs(((dx - 62) % 36 + 36) % 36);
-      const modZ = Math.abs(((z + 18) % 42 + 42) % 42);
-      if (modX < 5.5 || modZ < 5.5) return true;
-    }
-    return false;
-  }
-
-  // Avenida costera + cuadrícula metropolitana para las demás ciudades
-  if (dx >= 11 && dx <= 20) return true;
-  if (dx > 22) {
-    const modX = Math.abs(((dx - 22) % 38 + 38) % 38);
-    const modZ = Math.abs(((z + 19) % 40 + 40) % 40);
-    if (modX < 5.2 || modZ < 5.2) return true;
-  }
-  return false;
-}
-
-/**
- * Elevación real en METROS (<0 bajo el mar, >0 en tierra)
+ * Devuelve la elevación real en METROS (negativa bajo el mar, positiva en tierra).
  */
 export function getElevationMeters(archetype, x, z) {
   const coastX = getCoastlineX(archetype, z);
-  const dx = x - coastX;
-  const nFine = fbm(x * 0.028 + 11.3, z * 0.028 - 4.7, 4) - 0.5;
-  const nCoarse = fbm(x * 0.0085 - 3.1, z * 0.0085 + 7.4, 3) - 0.5;
+  const dx = x - coastX; // < 0 es océano, > 0 es tierra
+  const nFine = fbm(x * 0.038 + 11.3, z * 0.038 - 4.7, 4) - 0.5;
+  const nCoarse = fbm(x * 0.014 - 3.1, z * 0.014 + 7.4, 3) - 0.5;
 
   // Batimetría oceánica (dx < 0)
   if (dx < 0) {
     const distSea = -dx;
-    const shallowSlope = -distSea * 0.19;
-    const shelfDrop = -smoothstep(85, 290, distSea) * 58;
-    const sandbar = Math.exp(-Math.pow((distSea - 22) / 11, 2)) * 1.4;
-    let h = shallowSlope + shelfDrop + sandbar + nFine * 2.1;
+    // Plataforma somera -> talud -> fosa de subducción en el borde lejano
+    const shallowSlope = -distSea * 0.24;
+    const shelfDrop = -smoothstep(45, 135, distSea) * 32;
+    const sandbar = Math.exp(-Math.pow((distSea - 14) / 8, 2)) * 1.1;
+    let h = shallowSlope + shelfDrop + sandbar + nFine * 1.8;
 
-    // 7 espigones de piedra de la Costa Verde
-    if (archetype === 'costa-verde' && distSea < 26) {
-      const groinCenters = [-240, -160, -85, -10, 65, 140, 215];
+    // Espigones de piedra en Costa Verde (rompeolas perpendiculares a la playa)
+    if (archetype === 'costa-verde' && distSea < 18) {
+      const groinCenters = [-92, -46, 0, 46, 92];
       for (const gz of groinCenters) {
         const dz = Math.abs(z - gz);
-        if (dz < 3.4) {
-          const tipFade = 1 - smoothstep(18, 26, distSea);
-          const ridge = (1 - dz / 3.4) * 3.8 * tipFade;
-          h = Math.max(h, -0.4 + ridge);
+        if (dz < 2.8) {
+          const tipFade = 1 - smoothstep(13, 18, distSea);
+          const ridge = (1 - dz / 2.8) * 3.4 * tipFade;
+          h = Math.max(h, -0.5 + ridge);
         }
       }
     }
     return h;
   }
 
+  // Topografía terrestre según arquetipo de ciudad
   switch (archetype) {
     case 'costa-verde': {
-      // 0..12.5: Playa amplia (Waikiki, Makaha, Pampilla, Agua Dulce)
-      // 12.5..27.5: Circuito de Playas (autopista costera a ~3.4 m)
-      // 27.5..47.5: ACANTILADO DE LA COSTA VERDE (subida dramática a 68 m!)
-      // >47.5: Parques del Malecón + Gran Meseta de Miraflores, Barranco y San Isidro
-      const beach = smoothstep(0, 12.5, dx) * 3.2;
-      const roadFlat = smoothstep(12.5, 27.5, dx) * 0.4;
+      // 0..10m: Playa de arena/canto rodado (0m -> 2.8m)
+      // 10..21m: Circuito de Playas (plataforma plana a 3.1m)
+      // 21..39m: ACANTILADO DE LA COSTA VERDE (subida dramática de 3.1m a 67m!)
+      // >39m: Malecón de Miraflores / Barranco y meseta urbana (67m..74m)
+      const beach = smoothstep(0, 9.5, dx) * 3.0;
+      const roadFlat = smoothstep(9.5, 20.5, dx) * 0.35;
 
-      // Quebradas reales (Bajada Balta z≈-68, Bajada Armendáriz z≈46, Bajada de Baños z≈128)
-      const g1 = Math.exp(-Math.pow((z + 68) / 20, 2));
-      const g2 = Math.exp(-Math.pow((z - 46) / 24, 2));
-      const g3 = Math.exp(-Math.pow((z - 128) / 18, 2));
-      const gullyFactor = Math.max(g1, g2, g3);
+      // Quebradas naturales (Bajada Balta z≈-34 y Bajada Armendáriz z≈44) que suavizan el acantilado
+      const gully1 = Math.exp(-Math.pow((z + 34) / 14, 2));
+      const gully2 = Math.exp(-Math.pow((z - 44) / 15, 2));
+      const gullyFactor = Math.max(gully1, gully2);
 
-      const cliffStart = 28.0 + gullyFactor * 9.0;
-      const cliffEnd = 47.0 + gullyFactor * 36.0;
+      const cliffStart = 21.5 + gullyFactor * 6.0;
+      const cliffEnd = 37.5 + gullyFactor * 24.0;
       const cliffProgress = smoothstep(cliffStart, cliffEnd, dx);
 
+      // Estratos y rugosidad característica del conglomerado limeño
       const cliffTexture =
-        cliffProgress > 0.03 && cliffProgress < 0.97
-          ? (Math.sin(cliffProgress * 22) * 1.3 + nFine * 5.2) * (1 - gullyFactor * 0.55)
+        cliffProgress > 0.04 && cliffProgress < 0.96
+          ? (Math.sin(cliffProgress * 18) * 1.1 + nFine * 4.2) * (1 - gullyFactor * 0.5)
           : 0;
 
-      const cliffRise = cliffProgress * 65.5 + cliffTexture;
+      const cliffRise = cliffProgress * 64.0 + cliffTexture;
+      const plateauSlope = smoothstep(42, 145, dx) * 8.5 + nCoarse * 3.2;
 
-      // Morro Solar imponente en el extremo sur (Chorrillos, z > 205)
-      const morroSolar =
-        smoothstep(195, 295, z) * smoothstep(20, 95, dx) * (72 + nCoarse * 24);
-
-      const plateauSlope = smoothstep(52, 340, dx) * 14.0 + nCoarse * 4.5;
-      return beach + roadFlat + cliffRise + morroSolar + plateauSlope;
+      return beach + roadFlat + cliffRise + plateauSlope;
     }
 
     case 'sendai': {
-      // Playa + Bōchōtei (rompeolas de 8.5 m) + inmensa llanura metropolitana + montañas al fondo
-      const beach = smoothstep(0, 8.5, dx) * 2.2;
-      const seawall = Math.exp(-Math.pow((dx - 11.5) / 2.6, 2)) * 6.8;
-      const plain = smoothstep(14, 280, dx) * 10.5 + nCoarse * 2.4;
-      const farMountains = smoothstep(245, 355, dx) * (62 + nCoarse * 36);
-      return beach + seawall + plain + farMountains;
+      // Llanura aluvial muy baja + rompeolas (Bōchōtei) de 8.5m en dx ≈ 8..11
+      const beach = smoothstep(0, 7, dx) * 2.2;
+      const seawall = Math.exp(-Math.pow((dx - 9.5) / 2.2, 2)) * 6.4;
+      const plain = smoothstep(12, 150, dx) * 7.5 + nCoarse * 1.8;
+      // Colinas lejanas al fondo
+      const farHills = smoothstep(115, 165, dx) * (24 + nCoarse * 16);
+      return beach + seawall + plain + farHills;
     }
 
     case 'valparaiso': {
-      // Plan portuario amplio + 5 cerros escarpados formando anfiteatro gigante
-      const plan = smoothstep(0, 10, dx) * 3.1 + smoothstep(10, 38, dx) * 1.8;
-      const cerroWave = 1 + 0.28 * Math.sin(z * 0.032) + 0.22 * Math.cos(z * 0.055);
-      const cerros = smoothstep(36, 155, dx) * 68 * cerroWave + smoothstep(150, 330, dx) * 52;
-      return plan + cerros + nFine * 5.2 + nCoarse * 10.0;
+      // Plan portuario estrecho (0..24) + Cerros empinados en anfiteatro
+      const plan = smoothstep(0, 8, dx) * 3.0 + smoothstep(8, 24, dx) * 1.4;
+      const cerroWave = 1 + 0.25 * Math.sin(z * 0.055) + 0.18 * Math.cos(z * 0.09);
+      const cerros = smoothstep(23, 88, dx) * 58 * cerroWave + smoothstep(85, 155, dx) * 26;
+      return plan + cerros + nFine * 4.0 + nCoarse * 6.0;
     }
 
     case 'san-francisco': {
-      // Embarcadero & Marina planos (alta licuefacción) + Nob Hill / Twin Peaks + Marin Headlands
-      const bayFront = smoothstep(0, 10, dx) * 2.9 + smoothstep(10, 56, dx) * 2.6;
-      const hills =
-        smoothstep(54, 210, dx) * (48 + 18 * Math.sin(z * 0.025) + nCoarse * 22) +
-        smoothstep(200, 340, dx) * 34;
-      const headlands = smoothstep(-95, -185, z) * smoothstep(4, 65, dx) * 58;
-      return bayFront + hills + headlands + nFine * 3.4;
+      // Marina / Embarcadero plano y bajo (0..38) + Colinas (Nob Hill / Twin Peaks) + Marin Headlands al norte
+      const bayFront = smoothstep(0, 8, dx) * 2.8 + smoothstep(8, 36, dx) * 2.2;
+      const hills = smoothstep(34, 115, dx) * (38 + 14 * Math.sin(z * 0.045) + nCoarse * 16);
+      const headlands = smoothstep(-45, -88, z) * smoothstep(2, 35, dx) * 32;
+      return bayFront + hills + headlands + nFine * 2.6;
     }
 
     case 'banda-aceh': {
-      // Inmenso delta plano muy vulnerable + cadena montañosa de Sumatra al fondo
-      const flatDelta = smoothstep(0, 12, dx) * 2.0 + smoothstep(12, 260, dx) * 6.5 + nCoarse * 2.0;
-      const sumatraRidge = smoothstep(255, 360, dx) * (58 + nCoarse * 30);
-      return flatDelta + sumatraRidge;
+      // Delta tropical extremadamente plano y vulnerable a inundación profunda
+      const flatDelta = smoothstep(0, 10, dx) * 1.9 + smoothstep(10, 130, dx) * 4.5 + nCoarse * 1.5;
+      const distantRidge = smoothstep(125, 170, dx) * (22 + nCoarse * 12);
+      return flatDelta + distantRidge;
     }
 
     case 'lisboa': {
-      // Valle central de la Baixa (embudo de tsunami) + colinas Alfama/Chiado + sierra interior
-      const valleyFactor = Math.exp(-Math.pow(z / 68, 2));
-      const waterfront = smoothstep(0, 8, dx) * 2.8;
-      const baixaSlope = smoothstep(8, 210, dx) * 20 * valleyFactor;
-      const sideHills = smoothstep(24, 165, dx) * 56 * (1 - valleyFactor * 0.78);
-      const backHills = smoothstep(190, 345, dx) * 36;
-      return waterfront + baixaSlope + sideHills + backHills + nFine * 3.2 + nCoarse * 7.5;
+      // Valle central de la Baixa (z ∈ -32..32) bajo + colinas históricas Alfama & Chiado a los lados
+      const valleyFactor = Math.exp(-Math.pow(z / 38, 2));
+      const waterfront = smoothstep(0, 6, dx) * 2.8;
+      const baixaSlope = smoothstep(6, 110, dx) * 14 * valleyFactor;
+      const sideHills = smoothstep(16, 85, dx) * 44 * (1 - valleyFactor * 0.78);
+      return waterfront + baixaSlope + sideHills + nFine * 2.5 + nCoarse * 5.0;
     }
 
     case 'acapulco': {
-      // Franja hotelera amplia + laderas imponentes de la Sierra Madre del Sur
-      const beachStrip = smoothstep(0, 12, dx) * 2.8 + smoothstep(12, 46, dx) * 3.2;
-      const sierra =
-        smoothstep(44, 185, dx) * (76 + 18 * Math.cos(z * 0.022) + nCoarse * 26) +
-        smoothstep(180, 345, dx) * 54;
-      return beachStrip + sierra + nFine * 5.0;
+      // Franja hotelera costera + laderas escarpadas de la Sierra Madre del Sur
+      const beachStrip = smoothstep(0, 10, dx) * 2.6 + smoothstep(10, 28, dx) * 2.4;
+      const sierra = smoothstep(26, 98, dx) * (54 + 12 * Math.cos(z * 0.04) + nCoarse * 18);
+      return beachStrip + sierra + nFine * 3.8;
     }
 
     case 'wellington': {
-      // Puerto y CBD compactos + Mt Victoria y Kelburn en anfiteatro
-      const wharf = smoothstep(0, 8, dx) * 2.8 + smoothstep(8, 42, dx) * 2.2;
-      const hills =
-        smoothstep(40, 175, dx) * (70 + 16 * Math.sin(z * 0.028) + nCoarse * 22) +
-        smoothstep(170, 345, dx) * 44;
-      return wharf + hills + nFine * 4.5;
+      // Puerto compacto (0..25) + Mt Victoria & Kelburn empinados
+      const wharf = smoothstep(0, 6, dx) * 2.6 + smoothstep(6, 25, dx) * 1.8;
+      const hills = smoothstep(24, 92, dx) * (56 + 10 * Math.sin(z * 0.05) + nCoarse * 15);
+      return wharf + hills + nFine * 3.5;
     }
 
     default:
-      return smoothstep(0, 200, dx) * 40;
+      return smoothstep(0, 100, dx) * 30;
   }
 }
 

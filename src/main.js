@@ -318,27 +318,25 @@ function updateTelemetryUI(snap) {
     : 'Amenaza baja';
 
   elKpiFlood.textContent = `${snap.floodAreaKm2.toFixed(1)} km²`;
-  elKpiPhase.textContent =
-    snap.tsunamiActive && Math.abs(snap.currentFlowSpeedMs) > 0.5
-      ? `Flujo: ${Math.abs(snap.currentFlowSpeedMs).toFixed(1)} m/s`
-      : `Fase: ${PHASE_LABELS[snap.tsunamiPhase] || 'Normal'}`;
+  elKpiPhase.textContent = `Fase: ${PHASE_LABELS[snap.tsunamiPhase] || 'Normal'}`;
 
   const dmgPct = Math.round(snap.damagedBuildingsRatio * 100);
   elKpiDamage.textContent = `${dmgPct}%`;
   elKpiDamage.className = `kpi-value ${dmgPct > 45 ? 'danger' : dmgPct > 15 ? 'warn' : ''}`;
 
-  const liqPct = Math.round(snap.liquefactionIndex * 100);
-  if (activeCity.hasLandslides && snap.landslideIntensity > 0.25) {
-    elKpiLandslide.textContent = `¡DERRUMBES! · Licuef. ${liqPct}%`;
-  } else if (liqPct > 20) {
-    elKpiLandslide.textContent = `Licuefacción: ${liqPct}%`;
+  if (activeCity.hasLandslides) {
+    elKpiLandslide.textContent =
+      snap.landslideIntensity > 0.35
+        ? 'Acantilados: ¡DERRUMBES!'
+        : snap.landslideIntensity > 0.08
+          ? 'Acantilados: Caída de rocas'
+          : 'Acantilados: Estables';
   } else {
-    const bCount = sim3D.buildings ? sim3D.buildings.length : 0;
-    elKpiLandslide.textContent = `${bCount} edificios monitoreados`;
+    elKpiLandslide.textContent = activeCity.hasSeawall ? 'Rompeolas monitoreado' : 'Llanura costera';
   }
 
   elKpiRupture.textContent = `${Math.round(d.ruptureLengthKm)} km`;
-  elKpiSlip.textContent = `Desliz.: ${d.averageSlipM.toFixed(1)} m${snap.aftershockCount > 0 ? ` · ${snap.aftershockCount} répl.` : ''}`;
+  elKpiSlip.textContent = `Deslizamiento: ${d.averageSlipM.toFixed(1)} m`;
 
   // Banner superior de estado y alerta
   elAlertBanner.className = 'alert-banner';
@@ -347,14 +345,9 @@ function updateTelemetryUI(snap) {
     elAlertText.textContent = `Listo · ${activeCity.name} (Est. Mw ${d.Mw.toFixed(1)} · Ola ${d.coastalWaveHeightM.toFixed(1)} m)`;
     elStatusDot.style.background = '#22c55e';
     elStatusDot.style.boxShadow = '0 0 12px #22c55e';
-  } else if (snap.aftershockActive) {
-    elAlertBanner.classList.add('state-quake');
-    elAlertText.textContent = `⚡ RÉPLICA SÍSMICA EN CURSO (#${snap.aftershockCount}) · ESTRUCTURAS INESTABLES`;
-    elStatusDot.style.background = '#ff4733';
-    elStatusDot.style.boxShadow = '0 0 14px #ff4733';
   } else if (snap.tsunamiPhase === 'impacto' || snap.tsunamiPhase === 'oleada2') {
     elAlertBanner.classList.add('state-tsunami');
-    elAlertText.textContent = `🌊 IMPACTO DE TSUNAMI (${waveNow.toFixed(1)} m · ${Math.abs(snap.currentFlowSpeedMs).toFixed(0)} m/s) · EVACUAR >+${activeCity.safeElevationM} m`;
+    elAlertText.textContent = `🌊 IMPACTO DE TSUNAMI (${waveNow.toFixed(1)} m) · EVACUAR SOBRE +${activeCity.safeElevationM} m`;
     elStatusDot.style.background = '#ff4733';
     elStatusDot.style.boxShadow = '0 0 14px #ff4733';
   } else if (snap.tsunamiPhase === 'retiro') {

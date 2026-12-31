@@ -67,37 +67,37 @@ export function createOceanMaterial(city) {
       float effectiveX = pos.x - aCoastOffset;
 
       // Sutil enfoque de bahía en el centro (z ≈ 0)
-      float bayFocus = 1.0 + 0.12 * exp(-pow(pos.z / 210.0, 2.0));
+      float bayFocus = 1.0 + 0.08 * exp(-pow(pos.z / 120.0, 2.0));
       float etaM = sampleProfile(effectiveX) * bayFocus;
-      float etaPrevM = sampleProfile(effectiveX - 5.2) * bayFocus;
-      float etaNextM = sampleProfile(effectiveX + 5.2) * bayFocus;
-      float slopeX = (etaPrevM - etaNextM) / 10.4;
+      float etaPrevM = sampleProfile(effectiveX - 3.6) * bayFocus;
+      float etaNextM = sampleProfile(effectiveX + 3.6) * bayFocus;
+      float slopeX = (etaPrevM - etaNextM) / 7.2;
 
       // Oleaje oceánico de Gerstner multi-frecuencia
       float t = uTime;
-      float w1 = sin(pos.x * 0.095 - t * 1.9 + pos.z * 0.032);
-      float w2 = sin(pos.x * 0.22 - t * 2.8 - pos.z * 0.075);
-      float w3 = cos(pos.z * 0.16 + pos.x * 0.14 - t * 2.2);
-      float swell = w1 * 0.28 + w2 * 0.13 + w3 * 0.10;
+      float w1 = sin(pos.x * 0.13 - t * 2.0 + pos.z * 0.04);
+      float w2 = sin(pos.x * 0.27 - t * 2.9 - pos.z * 0.085);
+      float w3 = cos(pos.z * 0.20 + pos.x * 0.17 - t * 2.3);
+      float swell = w1 * 0.25 + w2 * 0.12 + w3 * 0.09;
 
       // Turbulencia y encrespamiento en el frente de ola del tsunami
       float boreTurbulence =
-        abs(slopeX) * 0.65 * (sin(pos.z * 0.22 + t * 4.8) * 0.55 + cos(pos.x * 0.34 - t * 6.0) * 0.45);
+        abs(slopeX) * 0.52 * (sin(pos.z * 0.32 + t * 5.0) * 0.55 + cos(pos.x * 0.42 - t * 6.2) * 0.45);
 
-      float waterMeters = etaM + swell * (0.65 + uWaveEnergy * 0.72) + boreTurbulence;
+      float waterMeters = etaM + swell * (0.65 + uWaveEnergy * 0.7) + boreTurbulence;
       float waterY = waterMeters * uHeightScale;
 
-      // Desplazamiento horizontal hacia adelante de la cresta rompiente (efecto "curl" del tsunami)
-      float curlPush = clamp(slopeX * 1.15, -1.6, 4.2) * uHeightScale;
-      pos.x += curlPush + w1 * 0.18;
+      // Desplazamiento horizontal hacia adelante de la cresta rompiente
+      float curlPush = clamp(slopeX * 0.85, -1.3, 3.0) * uHeightScale;
+      pos.x += curlPush + w1 * 0.14;
       pos.y = waterY;
 
       vec4 worldPosition = modelMatrix * vec4(pos, 1.0);
       vWorldPos = worldPosition.xyz;
       vWaterDepth = (waterY - aTerrainH) / uHeightScale;
       vWaveSlope = slopeX;
-      vCrestFactor = clamp((etaM - 1.2) / 14.0, 0.0, 1.6);
-      vInlandFactor = smoothstep(-3.0, 42.0, effectiveX);
+      vCrestFactor = clamp((etaM - 1.2) / 14.0, 0.0, 1.5);
+      vInlandFactor = smoothstep(-2.0, 28.0, effectiveX);
       vCamDist = length(cameraPosition - worldPosition.xyz);
 
       gl_Position = projectionMatrix * viewMatrix * worldPosition;
